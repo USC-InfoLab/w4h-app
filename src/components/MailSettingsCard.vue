@@ -10,6 +10,10 @@ const busy = ref('');
 const message = ref('');
 const ok = ref(true);
 const hasSaved = ref(false);
+// 'relay' when mail goes through the W4H mail relay from Compose (ADR-031 §7): nothing to set up.
+const via = ref(null);
+const relayHost = ref('');
+const showOwnServer = ref(false);
 
 function say(text, success = true) {
   message.value = text;
@@ -31,6 +35,8 @@ async function load() {
       user: data.user || '', password: '', from: data.from || '', replyTo: data.replyTo || '',
     });
     hasSaved.value = !!data.host;
+    via.value = data.via || null;
+    relayHost.value = data.relay_host || '';
   } catch (err) {
     say(errorText(err, 'Could not load mail settings'), false);
   }
@@ -58,12 +64,35 @@ async function save() {
   }
 }
 const sendTest = () => post('config/mailer-test', { ...form, to: testTo.value }, 'test', `Test email sent to ${testTo.value}.`);
+// No form fields: the server sends with whatever is active (the relay here).
+const sendRelayTest = () => post('config/mailer-test', { to: testTo.value }, 'test', `Test email sent to ${testTo.value}.`);
 
 onMounted(load);
 </script>
 
 <template>
-  <form @submit.prevent="save">
+  <div v-if="via === 'relay' && !showOwnServer">
+    <div class="alert alert-success small mb-2" role="status">
+      <i class="bi bi-check-circle me-1" aria-hidden="true"></i>
+      Email is set up for you through the W4H mail service<span v-if="relayHost"> ({{ relayHost }})</span>.
+      Invitations, email sign-in codes and sending logs work. Nothing to configure.
+    </div>
+    <div class="input-group">
+      <input v-model.trim="testTo" type="email" class="form-control" placeholder="Send a test to…" aria-label="Test recipient">
+      <button type="button" class="btn btn-outline-secondary" :disabled="!!busy || !testTo" @click="sendRelayTest">
+        {{ busy === 'test' ? 'Sending…' : 'Send test' }}
+      </button>
+    </div>
+    <button type="button" class="btn btn-link btn-sm px-0 mt-2" @click="showOwnServer = true">
+      Use your own mail server instead
+    </button>
+    <div v-if="message" class="small mt-2" :class="ok ? 'text-success' : 'text-danger'" role="status">{{ message }}</div>
+  </div>
+  <form v-else @submit.prevent="save">
+    <p v-if="via === 'relay'" class="small mb-2">
+      Saving a mail server here replaces the W4H mail service for this installation.
+      <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="showOwnServer = false">Keep the W4H mail service</button>
+    </p>
     <p class="small text-muted">
       Used for invitations, email sign-in codes and sending logs.
       For Gmail, use your address and a Google <strong>app password</strong> (Google Account → Security →
