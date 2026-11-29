@@ -6,6 +6,7 @@ import { projectMemberUiValue } from '@/utils/roles';
 import ProjectDocsCard from '@/components/project/ProjectDocsCard.vue';
 import ProjectHomePanel from '@/components/project/ProjectHomePanel.vue';
 import ProjectDatasetMasterDetail from '@/components/project/ProjectDatasetMasterDetail.vue';
+import ProjectRedcapCard from '@/components/project/ProjectRedcapCard.vue';
 import ProjectAnalyticsPanel from '@/components/project/ProjectAnalyticsPanel.vue';
 import ProjectReportsPanel from '@/components/project/ProjectReportsPanel.vue';
 import TeamAiSettings from '@/components/TeamAiSettings.vue';
@@ -305,6 +306,14 @@ const canInvite = computed(() => {
             @dataset-pick="emit('dataset-pick', $event)"
             @create-dataset="emit('create-dataset')"
             @dataset-run-complete="emit('dataset-run-complete')"
+          />
+          <ProjectRedcapCard
+            v-if="form.id"
+            class="mt-3"
+            :project-id="String(form.id)"
+            :datasets="linkedDatasetRows"
+            :can-manage="canManage"
+            @synced="emit('dataset-run-complete')"
           />
         </section>
 
