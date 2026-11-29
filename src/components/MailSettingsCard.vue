@@ -14,6 +14,7 @@ const hasSaved = ref(false);
 const via = ref(null);
 const relayHost = ref('');
 const showOwnServer = ref(false);
+const relayAvailable = ref(false);
 
 function say(text, success = true) {
   message.value = text;
@@ -37,6 +38,7 @@ async function load() {
     hasSaved.value = !!data.host;
     via.value = data.via || null;
     relayHost.value = data.relay_host || '';
+    relayAvailable.value = !!data.relay_available;
   } catch (err) {
     say(errorText(err, 'Could not load mail settings'), false);
   }
@@ -65,6 +67,23 @@ async function save() {
 }
 const sendTest = () => post('config/mailer-test', { ...form, to: testTo.value }, 'test', `Test email sent to ${testTo.value}.`);
 // No form fields: the server sends with whatever is active (the relay here).
+async function switchBackToRelay() {
+  if (!window.confirm('Forget the saved mail server and send email through the W4H mail service again?')) return;
+  busy.value = 'clear';
+  say('');
+  try {
+    await api.delete('config/mailer-settings', authHeaders());
+    Object.assign(form, { host: '', port: '587', secure: false, user: '', password: '', from: '', replyTo: '' });
+    hasSaved.value = false;
+    showOwnServer.value = false;
+    await load();
+    say('Email goes through the W4H mail service again.');
+  } catch (err) {
+    say(errorText(err, 'Could not switch back'), false);
+  } finally {
+    busy.value = '';
+  }
+}
 const sendRelayTest = () => post('config/mailer-test', { to: testTo.value }, 'test', `Test email sent to ${testTo.value}.`);
 
 onMounted(load);
@@ -89,6 +108,12 @@ onMounted(load);
     <div v-if="message" class="small mt-2" :class="ok ? 'text-success' : 'text-danger'" role="status">{{ message }}</div>
   </div>
   <form v-else @submit.prevent="save">
+    <div v-if="via === 'smtp' && relayAvailable" class="alert alert-light border small d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <span>This installation uses your own mail server. The W4H mail service is also available.</span>
+      <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="!!busy" @click="switchBackToRelay">
+        {{ busy === 'clear' ? 'Switching…' : 'Switch back to W4H mail' }}
+      </button>
+    </div>
     <p v-if="via === 'relay'" class="small mb-2">
       Saving a mail server here replaces the W4H mail service for this installation.
       <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="showOwnServer = false">Keep the W4H mail service</button>
