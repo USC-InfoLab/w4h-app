@@ -88,6 +88,29 @@
           </small>
         </div>
 
+        <!-- API keys (personal credential for notebooks, CLIs and run.sh) -->
+        <section id="api-keys" class="mt-4 pt-3 border-top" aria-labelledby="profile-api-keys-heading">
+          <h6 id="profile-api-keys-heading" class="mb-2">API keys</h6>
+          <p class="small text-muted mb-3">
+            Notebooks, command-line tools and importers sign in with this key.
+            <router-link :to="{ name: 'docs', params: { slug: 'quick-start' } }" class="text-decoration-none">
+              Setup instructions →
+            </router-link>
+          </p>
+          <ApiCredentialCard />
+        </section>
+
+        <section v-if="installOwner" id="profile-mail" class="mt-4 pt-3 border-top" aria-labelledby="profile-mail-heading">
+          <h6 id="profile-mail-heading" class="mb-2">Email (SMTP)</h6>
+          <MailSettingsCard />
+        </section>
+
+        <!-- Usage export for Admins (their teams; ADR-031 §7). Super admin uses Platform Admin → Usage. -->
+        <section v-if="isScopedTeamAdmin(user)" id="profile-usage" class="mt-4 pt-3 border-top" aria-labelledby="profile-usage-heading">
+          <h6 id="profile-usage-heading" class="mb-2">Usage export</h6>
+          <UsageExportCard />
+        </section>
+
         <!-- Danger zone -->
         <div v-if="isSuperAdmin(user.role) && newUser.email !== user.email" class="card mt-4 border-danger p-3">
           <h6 class="text-danger mb-2">Danger zone</h6>
@@ -118,16 +141,25 @@ import { useRouter } from 'vue-router';
 const router = useRouter();
 
 import { useUserStore } from '@/stores/user';
+import ApiCredentialCard from '@/components/ApiCredentialCard.vue';
+import MailSettingsCard from '@/components/MailSettingsCard.vue';
+import UsageExportCard from '@/components/UsageExportCard.vue';
 import { storeToRefs } from 'pinia';
 const userStore = useUserStore();
 const { user } = storeToRefs(userStore);
 
 import { useUIStore } from '@/stores/ui';
-import { canAccessAdminUi, isSuperAdmin } from '@/utils/roles';
+import { canAccessAdminUi, isScopedTeamAdmin, isSuperAdmin } from '@/utils/roles';
 const uiStore = useUIStore();
 const { darkMode, themeMode } = storeToRefs(uiStore);
 
 const isAdminUI = computed(() => canAccessAdminUi(user.value?.role, user.value?.caps));
+
+// Pilot installs only: 404 elsewhere, so the section stays hidden.
+const installOwner = ref(false);
+api.get('config/test-sessions', authHeaders())
+  .then((res) => { installOwner.value = !!res.data.install_owner; })
+  .catch(() => {});
 
 const verifyCode = ref('');
 const showPassword = ref(false);

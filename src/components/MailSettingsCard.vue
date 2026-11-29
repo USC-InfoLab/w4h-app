@@ -1,0 +1,111 @@
+<script setup>
+import { onMounted, reactive, ref } from 'vue';
+import { api, authHeaders } from '@/utils/api';
+
+// Mail for a pilot install, set by the person who installed it (ADR-031 §7).
+// Super admin has the same settings in Platform Admin → Settings.
+const form = reactive({ host: '', port: '587', secure: false, user: '', password: '', from: '', replyTo: '' });
+const testTo = ref('');
+const busy = ref('');
+const message = ref('');
+const ok = ref(true);
+const hasSaved = ref(false);
+
+function say(text, success = true) {
+  message.value = text;
+  ok.value = success;
+}
+const errorText = (err, fallback) => [err.response?.data?.error || fallback, err.response?.data?.details]
+  .filter(Boolean).join(': ');
+
+function useGmail() {
+  Object.assign(form, { host: 'smtp.gmail.com', port: '587', secure: false });
+  if (!form.from && form.user) form.from = form.user;
+}
+
+async function load() {
+  try {
+    const { data } = await api.get('config/mailer-settings', authHeaders());
+    Object.assign(form, {
+      host: data.host || '', port: String(data.port || '587'), secure: !!data.secure,
+      user: data.user || '', password: '', from: data.from || '', replyTo: data.replyTo || '',
+    });
+    hasSaved.value = !!data.host;
+  } catch (err) {
+    say(errorText(err, 'Could not load mail settings'), false);
+  }
+}
+
+async function post(path, body, label, done) {
+  busy.value = label;
+  say('');
+  try {
+    await api.post(path, body, authHeaders());
+    say(done);
+    return true;
+  } catch (err) {
+    say(errorText(err, 'Request failed'), false);
+    return false;
+  } finally {
+    busy.value = '';
+  }
+}
+
+async function save() {
+  if (await post('config/mailer-settings', { ...form }, 'save', 'Mail settings saved.')) {
+    form.password = '';
+    hasSaved.value = true;
+  }
+}
+const sendTest = () => post('config/mailer-test', { ...form, to: testTo.value }, 'test', `Test email sent to ${testTo.value}.`);
+
+onMounted(load);
+</script>
+
+<template>
+  <form @submit.prevent="save">
+    <p class="small text-muted">
+      Used for invitations, email sign-in codes and sending logs.
+      For Gmail, use your address and a Google <strong>app password</strong> (Google Account → Security →
+      2-Step Verification → App passwords), not your normal password.
+    </p>
+    <button type="button" class="btn btn-sm btn-outline-secondary mb-3" @click="useGmail">Use Gmail</button>
+    <div class="row g-2">
+      <div class="col-8">
+        <label class="form-label small mb-0" for="mailHost">SMTP host</label>
+        <input id="mailHost" v-model.trim="form.host" class="form-control" required>
+      </div>
+      <div class="col-4">
+        <label class="form-label small mb-0" for="mailPort">Port</label>
+        <input id="mailPort" v-model.trim="form.port" class="form-control" required inputmode="numeric">
+      </div>
+      <div class="col-12">
+        <label class="form-label small mb-0" for="mailUser">Username</label>
+        <input id="mailUser" v-model.trim="form.user" class="form-control" autocomplete="off">
+      </div>
+      <div class="col-12">
+        <label class="form-label small mb-0" for="mailPass">Password</label>
+        <input
+          id="mailPass" v-model="form.password" type="password" class="form-control" autocomplete="new-password"
+          :placeholder="hasSaved ? 'Leave blank to keep the saved password' : ''"
+        >
+      </div>
+      <div class="col-12">
+        <label class="form-label small mb-0" for="mailFrom">From</label>
+        <input id="mailFrom" v-model.trim="form.from" class="form-control" required>
+      </div>
+      <div class="col-12 form-check ms-2">
+        <input id="mailSecure" v-model="form.secure" type="checkbox" class="form-check-input">
+        <label class="form-check-label small" for="mailSecure">SSL/TLS from the start (port 465). Leave off for port 587.</label>
+      </div>
+    </div>
+    <button type="submit" class="btn btn-primary mt-2" :disabled="!!busy">Save mail settings</button>
+    <div class="input-group mt-3">
+      <input v-model.trim="testTo" type="email" class="form-control" placeholder="Send a test to…" aria-label="Test recipient">
+      <button type="button" class="btn btn-outline-secondary" :disabled="!!busy || !testTo" @click="sendTest">
+        {{ busy === 'test' ? 'Sending…' : 'Send test' }}
+      </button>
+    </div>
+    <div v-if="message" class="small mt-2" :class="ok ? 'text-success' : 'text-danger'" role="status">{{ message }}</div>
+  </form>
+</template>
