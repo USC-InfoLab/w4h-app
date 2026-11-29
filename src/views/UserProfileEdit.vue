@@ -105,6 +105,11 @@
           <MailSettingsCard />
         </section>
 
+        <section v-if="installOwner" id="profile-recovery" class="mt-4 pt-3 border-top" aria-labelledby="profile-recovery-heading">
+          <h6 id="profile-recovery-heading" class="mb-2">Recovery record</h6>
+          <InstallRecoveryCard />
+        </section>
+
         <!-- Usage export for Admins (their teams; ADR-031 §7). Super admin uses Platform Admin → Usage. -->
         <section v-if="isScopedTeamAdmin(user)" id="profile-usage" class="mt-4 pt-3 border-top" aria-labelledby="profile-usage-heading">
           <h6 id="profile-usage-heading" class="mb-2">Usage export</h6>
@@ -143,6 +148,7 @@ const router = useRouter();
 import { useUserStore } from '@/stores/user';
 import ApiCredentialCard from '@/components/ApiCredentialCard.vue';
 import MailSettingsCard from '@/components/MailSettingsCard.vue';
+import InstallRecoveryCard from '@/components/InstallRecoveryCard.vue';
 import UsageExportCard from '@/components/UsageExportCard.vue';
 import { storeToRefs } from 'pinia';
 const userStore = useUserStore();

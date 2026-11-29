@@ -113,7 +113,8 @@
         <img class="login-mark mx-auto d-block mt-2" src="/w4h-light.svg" :alt="`${APP_NAME} logo`" />
         <h2 class="text-center mt-3">Save your recovery record</h2>
         <p class="text-muted small mb-3">
-          Keep this in a password manager or on another device. It will not be shown again.
+          Keep this in a password manager or on another device. You can download it again later from
+          Profile → Recovery record.
           The Super admin account manages this installation (settings, usage export); you use your own account
           for daily work.
         </p>
@@ -662,9 +663,7 @@ function downloadRecovery() {
     '',
     ...recoveryFields.value.map((f) => `${f.label}: ${f.value}`),
     '',
-    'If this record is lost, set a new Super admin password from the W4H folder:',
-    '  docker compose exec api node bin/w4h reset-password',
-    '  (account superadmin@w4h.local)',
+    'You can download this record again any time: Profile → Recovery record.',
     '',
   ];
   const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
