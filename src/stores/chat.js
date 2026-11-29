@@ -245,12 +245,22 @@ export const useChatStore = defineStore('chat', () => {
     });
   }
 
-  function applyConversation(updated) {
+  /** `activate: false` updates the thread without switching to it (answer finished in the background). */
+  function applyConversation(updated, { activate = true } = {}) {
     if (!updated?.id) return;
     const mapped = mapConv(updated, { loaded: true });
     const idx = conversations.value.findIndex((c) => c.id === updated.id);
-    if (idx >= 0) conversations.value.splice(idx, 1, { ...conversations.value[idx], ...mapped });
-    else conversations.value.unshift(mapped);
+    if (idx >= 0) {
+      // The server stores role and content; keep this session's per-question context pills.
+      const before = conversations.value[idx].messages || [];
+      mapped.messages = mapped.messages.map((m, i) => (
+        before[i]?.ctx && before[i].role === m.role && before[i].content === m.content
+          ? { ...m, ctx: before[i].ctx }
+          : m
+      ));
+      conversations.value.splice(idx, 1, { ...conversations.value[idx], ...mapped });
+    } else conversations.value.unshift(mapped);
+    if (!activate) return;
     activeId.value = updated.id;
     ensureTab(updated.id);
   }

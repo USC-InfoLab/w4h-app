@@ -234,6 +234,7 @@ const userStore = useUserStore();
 
 import { useUIStore } from '@/stores/ui';
 import { canAccessAdminUi } from '@/utils/roles';
+import { useTeamContext } from '@/composables/useTeamContext';
 const uiStore = useUIStore();
 
 const dbConfigured = ref(true);
@@ -364,7 +365,8 @@ const login = async () => {
         router.push({ name: 'adminHome' });
       } else {
         uiStore.exitAdmin();
-        router.push('/home');
+        // Reopen the project saved on the account (falls back to Home).
+        router.push(await useTeamContext().signInLandingRoute());
       }
     }
   } catch (error) {

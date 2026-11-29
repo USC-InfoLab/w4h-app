@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
 import { api, authHeaders } from '@/utils/api';
-import { contributionKinds } from '@/utils/contributionKinds';
+import { isImporterContribution } from '@/utils/contributionKinds';
 import { importerSlugForDataset, findLoadedLinkAlternative } from '@/utils/importerSlugForDataset';
 import RunContributionDialog from '@/components/project/RunContributionDialog.vue';
 
@@ -48,7 +48,7 @@ onMounted(async () => {
   try {
     const res = await api.get('/contributions', authHeaders());
     runnableContributions.value = (res.data || []).filter(
-      (c) => c.runnable && !contributionKinds(c).includes('sql')
+      (c) => c.runnable && isImporterContribution(c)
     );
   } catch {
     runnableContributions.value = [];
@@ -237,8 +237,9 @@ const coverage = computed(() => {
   return Array.isArray(list) && list.length ? list : [];
 });
 
+// Loaded datasets re-run their importer (the dialog then offers Update or Full re-import, D-33).
 const importActionLabel = computed(() =>
-  selected.value && Number(selected.value.table_count) === 0 ? 'Select importer…' : 'Run import…'
+  selected.value && Number(selected.value.table_count) === 0 ? 'Select importer…' : 'Re-run import…'
 );
 
 const canRunImportOnSelected = computed(
@@ -343,13 +344,13 @@ watch(
 
 <template>
   <div v-if="orderedDatasets.length === 0 && !canManage" class="card p-3">
-    <h5 class="card-title mb-2">Datasets on this project</h5>
+    <h5 class="card-title mb-2">Project datasets</h5>
     <p class="text-muted mb-0">None yet. A project Admin adds them.</p>
   </div>
 
   <div v-else class="card overflow-hidden">
     <div class="p-3 border-bottom">
-      <h5 class="mb-1">Datasets on this project</h5>
+      <h5 class="mb-1">Project datasets</h5>
       <p class="small text-muted mb-0">
         Open a dataset for import and coverage. Counts sit on each heading.
       </p>

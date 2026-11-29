@@ -40,3 +40,24 @@ export function contributionKinds(row) {
   out.sort((a, b) => KIND_ORDER.indexOf(a) - KIND_ORDER.indexOf(b));
   return out;
 }
+
+/**
+ * Importers load files into a dataset (Project datasets tab → Select importer… / Re-run import…). The catalog has no
+ * purpose field, so: an `-importer` or `w4h-load-*` slug, or a runnable package that is not a SQL job.
+ */
+export function isImporterContribution(row) {
+  if (/-importer$|^w4h-load-/.test(String(row?.slug || ''))) return true;
+  return !!row?.runnable && !contributionKinds(row).includes('sql');
+}
+
+/**
+ * Analyses a project member can run or follow against a loaded dataset (Project analytics tab):
+ * SQL jobs, notebooks and CLIs. Not importers, sample data, or Postgres extensions
+ * (those are installed by the operator, not per project).
+ */
+export function isProjectAnalysisContribution(row) {
+  const kinds = contributionKinds(row);
+  if (!kinds.length || isImporterContribution(row)) return false;
+  if (kinds.includes('dataset') || kinds.includes('postgres_extension')) return false;
+  return kinds.some((k) => k === 'sql' || k === 'notebook' || k === 'cli');
+}

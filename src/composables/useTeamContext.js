@@ -216,6 +216,22 @@ export function useTeamContext() {
     });
   }
 
+  /**
+   * Where an app-shell user lands after signing in: the project saved on their account
+   * (preferences.last_project_id), if it is still active and visible to them; else Home.
+   * Reads the preference, not the active id, which loadProjects may replace with a default.
+   */
+  async function signInLandingRoute() {
+    const wanted = String(user.value?.preferences?.last_project_id || '');
+    if (!wanted) return { name: 'home' };
+    await loadProjects();
+    const row = findCatalogProject(wanted);
+    if (!row || row.status === 'archived') return { name: 'home' };
+    applyProject(row.id);
+    // Same workspace the project switcher opens (ProjectHub), for every member.
+    return { name: 'adminProjectsEdit', params: { id: row.slug || row.id } };
+  }
+
   function setActiveProject(projectId) {
     applyProject(projectId);
     saveLastProject(activeProjectId.value);
@@ -257,6 +273,7 @@ export function useTeamContext() {
     activeProjectRoleLabel,
     isActiveProjectAdmin,
     loadProjects,
+    signInLandingRoute,
     setActiveTeam,
     setActiveProject,
     ensureActiveTeam: ensureActiveProject,

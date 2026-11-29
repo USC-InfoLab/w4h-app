@@ -210,7 +210,7 @@ async function runComparison() {
       </div>
     </div>
 
-    <div v-if="!loaded" class="small text-muted">Load tables on the Datasets tab first.</div>
+    <div v-if="!loaded" class="small text-muted">Load tables on the Project datasets tab first.</div>
     <div v-else-if="setupLoading" class="small text-muted">Loading subjects…</div>
     <div v-else-if="setupError" class="alert alert-warning py-2 small mb-0">{{ setupError }}</div>
     <div v-else-if="!signals.length" class="small text-muted">

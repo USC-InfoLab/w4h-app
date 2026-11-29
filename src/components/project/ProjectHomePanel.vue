@@ -54,7 +54,7 @@ const nextSteps = computed(() => {
         ? 'Link a dataset you own or that was shared with you, or create an empty row and load tables.'
         : 'A project Admin adds datasets. You will see them here once they are linked.',
       section: 'overview',
-      label: 'Open Datasets',
+      label: 'Open project datasets',
     });
   } else if (needsIngest.value.length) {
     steps.push({
@@ -63,41 +63,41 @@ const nextSteps = computed(() => {
         ? `${needsIngest.value.length === 1 ? 'One dataset still needs ingest' : `${needsIngest.value.length} datasets still need ingest`}. Open it and choose Select importer…`
         : 'Some linked datasets have no tables yet. Ask an Admin to load them.',
       section: 'overview',
-      label: 'Open Datasets',
+      label: 'Open project datasets',
     });
   } else {
     steps.push({
-      title: 'Review datasets',
-      text: 'Tables are loaded. Open a dataset for coverage and import, or unlink from Settings.',
+      title: 'Review project datasets',
+      text: 'Tables are loaded. Open a dataset for coverage and import, or unlink from Project settings.',
       section: 'overview',
-      label: 'Open Datasets',
+      label: 'Open project datasets',
     });
   }
 
   if (props.isParticipant) {
     steps.push({
-      title: 'Analytics',
+      title: 'Project analytics',
       text: loadedCount.value
         ? 'Explore signals and cohort summaries on loaded tables.'
         : 'Analytics fills in after tables are loaded.',
       section: 'analytics',
-      label: 'Open Analytics',
+      label: 'Open project analytics',
     });
     steps.push({
-      title: 'Documentation',
+      title: 'Project documentation',
       text: 'Project-private pages for protocol, notes, and working docs.',
       section: 'docs',
-      label: 'Open Documentation',
+      label: 'Open project documentation',
     });
   }
 
   steps.push({
-    title: 'People',
+    title: 'Project people',
     text: props.canManage
       ? 'Invite members. Dataset data follows project membership, not team membership alone.'
       : 'Who is on this project.',
     section: 'people',
-    label: 'Open People',
+    label: 'Open project people',
   });
 
   return steps;

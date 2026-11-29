@@ -6,14 +6,14 @@
       Otherwise every member draws <strong>platform credits</strong> until the monthly token quota is reached.
       <template v-if="mode === 'config'">
         This month’s usage is on
-        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="emit('go-usage')">People</button>.
+        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="emit('go-usage')">Project people</button>.
       </template>
     </p>
     <p v-else class="text-muted small mb-3">
       Usage includes every team member’s chat on this lab.
       <template v-if="canEdit">
         Add or change the lab key in
-        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="emit('go-config')">Settings</button>.
+        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="emit('go-config')">Project settings</button>.
       </template>
     </p>
 
@@ -57,14 +57,6 @@
       </div>
 
       <template v-if="showConfig">
-        <div class="mb-3">
-          <label class="form-label">PHI filter</label>
-          <select v-model="form.ai_phi_filter" class="form-select" :disabled="!canEdit">
-            <option value="strict">PHI-safe (strict) — default</option>
-            <option value="permissive">Permissive (confirm paste; still no bulk rows)</option>
-          </select>
-        </div>
-
         <div class="mb-3">
           <AiSecretKeyField
             :key="keyFieldNonce"
@@ -166,7 +158,6 @@ const message = ref('');
 const ok = ref(false);
 const keyFieldNonce = ref(0);
 const form = reactive({
-  ai_phi_filter: 'strict',
   anthropic_api_key: '',
   clear_key: false,
   monthly_token_quota: null,
@@ -198,7 +189,6 @@ function formatTokens(n) {
 function applyPayload(data) {
   settings.value = data;
   usage.value = data.usage || null;
-  form.ai_phi_filter = data.ai_phi_filter || 'strict';
   form.anthropic_api_key = '';
   form.clear_key = false;
   form.monthly_token_quota = data.quota_is_override ? data.monthly_token_quota : null;
@@ -225,7 +215,6 @@ async function save() {
   message.value = '';
   try {
     const payload = {
-      ai_phi_filter: form.ai_phi_filter,
     };
     if (form.clear_key) payload.clear_anthropic_api_key = true;
     else if (form.anthropic_api_key.trim()) payload.anthropic_api_key = form.anthropic_api_key.trim();

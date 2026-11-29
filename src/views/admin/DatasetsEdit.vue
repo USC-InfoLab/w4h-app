@@ -101,8 +101,8 @@
               </li>
             </ul>
             <div class="form-text">
-              Link from the project’s Datasets tab. Unlink from that project’s
-              <strong>Settings</strong>.
+              Link from the Project datasets tab. Unlink from that project’s
+              <strong>Project settings</strong>.
             </div>
           </div>
         </div>

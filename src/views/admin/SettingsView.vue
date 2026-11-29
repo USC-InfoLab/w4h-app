@@ -224,13 +224,6 @@
             <input v-model.number="ai.default_monthly_token_quota" type="number" min="0" class="form-control" />
           </div>
           <div class="mb-3">
-            <label class="form-label">Platform PHI filter</label>
-            <select v-model="ai.ai_phi_filter" class="form-select">
-              <option value="strict">PHI-safe (strict)</option>
-              <option value="permissive">Permissive</option>
-            </select>
-          </div>
-          <div class="mb-3">
             <AiSecretKeyField
               :key="`platform-${aiKeyFieldNonce}`"
               v-model="ai.anthropic_api_key"
@@ -389,7 +382,6 @@ const ai = ref({
   enabled: true,
   model: 'claude-haiku-4-5-20251001',
   default_monthly_token_quota: 250000,
-  ai_phi_filter: 'strict',
   has_key: false,
   key_prefix: null,
   key_source: null,
@@ -562,7 +554,6 @@ function applyPlatformAiPayload(s) {
   ai.value.enabled = s.enabled !== false;
   ai.value.model = s.model || 'claude-haiku-4-5-20251001';
   ai.value.default_monthly_token_quota = s.default_monthly_token_quota;
-  ai.value.ai_phi_filter = s.ai_phi_filter || 'strict';
   ai.value.has_key = !!s.has_key;
   ai.value.key_prefix = s.key_prefix || null;
   ai.value.key_source = s.key_source || null;
@@ -739,7 +730,6 @@ async function saveAiSettings() {
       enabled: ai.value.enabled,
       model: ai.value.model,
       default_monthly_token_quota: ai.value.default_monthly_token_quota,
-      ai_phi_filter: ai.value.ai_phi_filter,
     };
     if (ai.value.clear_key) payload.clear_anthropic_api_key = true;
     else if (ai.value.anthropic_api_key.trim()) payload.anthropic_api_key = ai.value.anthropic_api_key.trim();

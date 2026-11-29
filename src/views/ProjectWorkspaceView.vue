@@ -256,7 +256,7 @@
         <section class="card">
           <div class="card-body">
             <div class="d-flex align-items-center justify-content-between mb-2">
-              <h6 class="mb-0">Datasets</h6>
+              <h6 class="mb-0">Project datasets</h6>
             </div>
 
             <div v-if="linkedDatasets.length === 0" class="text-muted small">No datasets linked to this project.</div>

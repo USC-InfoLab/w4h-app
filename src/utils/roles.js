@@ -55,7 +55,9 @@ export function canManageTeam(role, caps = null) {
   if (caps && typeof caps.team_admin === 'boolean') {
     return caps.team_admin;
   }
-  return isTeamAdmin(role);
+  // Team admin is per team (team_members.role), never a global role (R-09): without
+  // server caps (e.g. signed out, user cleared) nobody manages a team.
+  return false;
 }
 
 export function roleLabel(role) {

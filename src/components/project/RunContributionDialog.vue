@@ -716,7 +716,7 @@ defineExpose({ open, close });
                 <span v-if="sig.physical_table" class="text-muted">→ {{ sig.physical_table }}</span>
               </li>
             </ul>
-            <p v-else class="small text-muted mb-0">No mapped signals yet — load data on the Datasets tab first.</p>
+            <p v-else class="small text-muted mb-0">No mapped signals yet — load data on the Project datasets tab first.</p>
           </div>
 
           <div v-if="!isAnalysis && runTargetEmpty" class="mb-3">

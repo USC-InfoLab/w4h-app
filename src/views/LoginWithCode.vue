@@ -53,6 +53,7 @@ import GuestAuthLayout from '@/components/GuestAuthLayout.vue';
 import { useUserStore } from '../stores/user';
 import { useUIStore } from '@/stores/ui';
 import { canAccessAdminUi } from '@/utils/roles';
+import { useTeamContext } from '@/composables/useTeamContext';
 import { readLastLoginEmail, rememberLoginEmail } from '@/utils/loginRemember';
 
 const router = useRouter();
@@ -130,7 +131,8 @@ const login = async () => {
       router.push({ name: 'adminHome' });
     } else {
       uiStore.exitAdmin();
-      router.push('/home');
+      // Reopen the project saved on the account (falls back to Home).
+      router.push(await useTeamContext().signInLandingRoute());
     }
   } catch (error) {
     setMessage(extractError(error));

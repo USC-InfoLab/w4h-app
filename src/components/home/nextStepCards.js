@@ -16,13 +16,13 @@ export const adminNextStepCards = [
   },
   {
     title: '3. Invite people',
-    text: 'Invite and manage people from Project → People.',
+    text: 'Invite and manage people from Project people.',
     to: { name: 'adminProjects' },
     label: 'Open project',
   },
   {
     title: '4. Load your data',
-    text: 'Open the project → Datasets, pick the empty dataset and click Select importer…. Drop your CSV export in the dialog, or load the small bundled example. The command line is optional. A sample package (Fitbit, ICDE) copies that sample in. Once tables exist, Run import… updates them. Sample datasets on a demonstration project are read-only.',
+    text: 'Open the project → Project datasets, pick the empty dataset and click Select importer…. Drop your CSV export in the dialog, or load the small bundled example. The command line is optional. A sample package (Fitbit, ICDE) copies that sample in. Once tables exist, Re-run import… updates them. Sample datasets on a demonstration project are read-only.',
     to: { name: 'contributions' },
     label: 'Open Contributions',
   },

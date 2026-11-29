@@ -151,21 +151,21 @@ function goDatasetsTab() {
 const navItems = computed(() => {
   const items = props.isParticipant
     ? [
-        { id: 'home', label: 'Home', icon: 'bi bi-house' },
-        { id: 'overview', label: 'Datasets', icon: 'bi bi-database' },
-        { id: 'docs', label: 'Documentation', icon: 'bi bi-file-earmark-text' },
-        { id: 'analytics', label: 'Analytics', icon: 'bi bi-graph-up' },
-        { id: 'jupyter', label: 'Jupyter', icon: 'bi bi-journal-code' },
-        { id: 'people', label: 'People', icon: 'bi bi-people' },
+        { id: 'home', label: 'Project home', icon: 'bi bi-speedometer2' },
+        { id: 'overview', label: 'Project datasets', icon: 'bi bi-database' },
+        { id: 'docs', label: 'Project documentation', icon: 'bi bi-file-earmark-text' },
+        { id: 'analytics', label: 'Project analytics', icon: 'bi bi-graph-up' },
+        { id: 'jupyter', label: 'JupyterLab', icon: 'bi bi-journal-code' },
+        { id: 'people', label: 'Project people', icon: 'bi bi-people' },
       ]
     // Not on the project: home, linked datasets, and the roster only.
     : [
-        { id: 'home', label: 'Home', icon: 'bi bi-house' },
-        { id: 'overview', label: 'Datasets', icon: 'bi bi-database' },
-        { id: 'people', label: 'People', icon: 'bi bi-people' },
+        { id: 'home', label: 'Project home', icon: 'bi bi-speedometer2' },
+        { id: 'overview', label: 'Project datasets', icon: 'bi bi-database' },
+        { id: 'people', label: 'Project people', icon: 'bi bi-people' },
       ];
   if (props.canManage) {
-    items.push({ id: 'settings', label: 'Settings', icon: 'bi bi-gear' });
+    items.push({ id: 'settings', label: 'Project settings', icon: 'bi bi-gear' });
   }
   return items;
 });
@@ -339,7 +339,7 @@ const canInvite = computed(() => {
 
         <section v-else-if="section === 'jupyter'">
           <div class="card p-3">
-            <h5 class="card-title mb-2">Managed JupyterLab</h5>
+            <h5 class="card-title mb-2">JupyterLab</h5>
             <template v-if="jupyterUrl">
               <p class="small text-muted mb-3">
                 Optional hosted notebook environment for this deployment.
@@ -369,7 +369,7 @@ const canInvite = computed(() => {
             @reassigned="emit('team-reassigned', $event)"
           />
           <div class="card p-3" :class="{ 'mt-3': canManage || form.team_id }">
-            <h5 class="card-title mb-3">People</h5>
+            <h5 class="card-title mb-3">Project people</h5>
             <template v-if="canManage">
               <p class="small text-muted mb-3">
                 After the team above is set, invite people in that lab by email.
@@ -503,7 +503,7 @@ const canInvite = computed(() => {
               </div>
               <div>
                 Team: {{ teamLabel }}
-                <span v-if="form.team_id"> · Rename and manage members on <strong>People</strong></span>
+                <span v-if="form.team_id"> · Rename and manage members on <strong>Project people</strong></span>
                 <span v-if="createdByLabel"> · Created by {{ createdByLabel }}</span>
                 <span v-if="createdAtLabel"> · {{ createdAtLabel }}</span>
               </div>
@@ -525,7 +525,7 @@ const canInvite = computed(() => {
             <h5 class="card-title mb-2">Linked datasets</h5>
             <p class="small text-muted mb-3">
               Unlink a dataset from this project here. Rename, share, and Discoverable are on
-              that dataset’s settings. Linking and ingest stay on this project’s Datasets tab.
+              that dataset’s settings. Linking and ingest stay on the Project datasets tab.
             </p>
             <div v-if="!linkedDatasetRows.length" class="small text-muted mb-0">
               None linked yet.

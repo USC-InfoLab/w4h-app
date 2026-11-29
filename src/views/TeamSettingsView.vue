@@ -1,6 +1,6 @@
 <template>
   <main class="container-fluid">
-    <p class="text-muted">Opening Project → Settings…</p>
+    <p class="text-muted">Opening Project settings…</p>
   </main>
 </template>
 

@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue';
 import { Modal } from 'bootstrap';
 import { api, authHeaders } from '@/utils/api';
-import { contributionKinds } from '@/utils/contributionKinds';
+import { contributionKinds, isProjectAnalysisContribution } from '@/utils/contributionKinds';
 import ContributionKindBadges from '@/components/contributions/ContributionKindBadges.vue';
 import RunContributionDialog from '@/components/project/RunContributionDialog.vue';
 const CohortAnalyticsPanel = defineAsyncComponent(() => import('@/components/project/CohortAnalyticsPanel.vue'));
@@ -28,8 +28,6 @@ const runDialogRef = ref(null);
 const instructModalEl = ref(null);
 let instructModal = null;
 const instructRow = ref(null);
-
-const ANALYSIS_KINDS = new Set(['sql', 'notebook', 'cli', 'postgres_extension']);
 
 function summaryOf(row) {
   const raw = row?.summary;
@@ -74,11 +72,10 @@ const runnableSqlContributions = computed(() =>
   )
 );
 
+// Only analyses belong here: importers live on the Project datasets tab, Postgres extensions
+// and sample data in the full catalog.
 const analysisCatalogRows = computed(() =>
-  catalogContributions.value.filter((c) => {
-    const kinds = contributionKinds(c);
-    return kinds.some((k) => ANALYSIS_KINDS.has(k)) && !kinds.includes('dataset');
-  })
+  catalogContributions.value.filter(isProjectAnalysisContribution)
 );
 
 function toolReadiness(row) {
@@ -202,14 +199,14 @@ const localRunTargets = computed(() => orderedDatasets.value.filter((d) => !d.re
 </script>
 
 <template>
-  <div class="card p-3">
+  <!-- Tab page, not a card: the sections below (Explore signals, cohort, …) are the cards. -->
+  <div class="project-tab-page">
     <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
       <div>
-        <h5 class="card-title mb-1">Analytics</h5>
+        <h5 class="mb-1">Project analytics</h5>
         <p class="small text-muted mb-0">
-          Chart the dataset's signals, compare a selected cohort to a control group, then run curated
-          analysis contributions against the same dataset. SQL jobs use the same
-          <code>POST /contributions/:slug/run</code> entry as imports.
+          Chart the dataset's signals, compare a selected cohort to a control group, then run
+          analyses against the same dataset.
         </p>
       </div>
       <button
@@ -225,7 +222,7 @@ const localRunTargets = computed(() => orderedDatasets.value.filter((d) => !d.re
     <div v-if="orderedDatasets.length === 0" class="alert alert-light border small mb-3">
       No datasets linked to this project.
       <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="emit('go-datasets')">
-        Add a dataset on the Datasets tab →
+        Add a dataset on the Project datasets tab →
       </button>
     </div>
     <div v-else class="row g-2 align-items-end mb-3">
@@ -243,7 +240,7 @@ const localRunTargets = computed(() => orderedDatasets.value.filter((d) => !d.re
       </div>
       <div class="col-md-4 small text-muted">
         <span v-if="selectedDataset?.loaded">{{ selectedDataset.table_count }} table(s)</span>
-        <span v-else>Load tables on the Datasets tab first.</span>
+        <span v-else>Load tables on the Project datasets tab first.</span>
       </div>
     </div>
 
@@ -267,13 +264,14 @@ const localRunTargets = computed(() => orderedDatasets.value.filter((d) => !d.re
     />
 
     <div class="mb-2 d-flex align-items-center justify-content-between gap-2">
-      <div class="small fw-semibold mb-0">Contributions for this dataset</div>
+      <div class="small fw-semibold mb-0">Analyses for this dataset</div>
       <router-link :to="{ name: 'contributions' }" class="small text-decoration-none">
         Browse full catalog →
       </router-link>
     </div>
 
-    <div v-if="!analysisCatalogRows.length" class="small text-muted">Loading contributions…</div>
+    <div v-if="!catalogContributions.length" class="small text-muted">Loading analyses…</div>
+    <div v-else-if="!analysisCatalogRows.length" class="small text-muted">No analyses in the catalog yet.</div>
     <ul v-else class="list-group list-group-flush border rounded">
       <li
         v-for="row in analysisCatalogRows"

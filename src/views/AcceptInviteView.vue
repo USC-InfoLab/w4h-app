@@ -48,7 +48,7 @@
                 <li>Set your password and save your personal API key.</li>
                 <li>Name your team — your lab or study group.</li>
                 <li>Create a project and invite your collaborators.</li>
-                <li>Load your data from the project's Datasets tab (<em>Select importer…</em> on an empty dataset).</li>
+                <li>Load your data from the Project datasets tab (<em>Select importer…</em> on an empty dataset).</li>
               </ol>
             </div>
 
