@@ -1,8 +1,10 @@
 <script setup>
-import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue';
+// Project Analytics tab (ADR-032): only the analyses this project added — built-ins first —
+// with + Add analysis (project Admins), producer run status and Open as notebook.
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Modal } from 'bootstrap';
 import { api, authHeaders } from '@/utils/api';
-import { contributionKinds, isProjectAnalysisContribution } from '@/utils/contributionKinds';
+import { contributionKinds } from '@/utils/contributionKinds';
 import ContributionKindBadges from '@/components/contributions/ContributionKindBadges.vue';
 import RunContributionDialog from '@/components/project/RunContributionDialog.vue';
 const CohortAnalyticsPanel = defineAsyncComponent(() => import('@/components/project/CohortAnalyticsPanel.vue'));
@@ -21,13 +23,16 @@ const props = defineProps({
 const emit = defineEmits(['update:selectedDatasetId', 'run-complete', 'go-datasets']);
 
 const catalogContributions = ref([]);
-const signalsByDataset = ref({});
-const signalsLoading = ref(false);
+const analyses = ref({ items: [], available: [], can_manage: false });
+const analysesLoading = ref(false);
+const analysesError = ref('');
+const actionError = ref('');
+const busyKey = ref('');
 const runDialogRef = ref(null);
-
-const instructModalEl = ref(null);
-let instructModal = null;
-const instructRow = ref(null);
+const addModalEl = ref(null);
+let addModal = null;
+const showUnavailable = ref(false);
+const addFilter = ref('');
 
 function summaryOf(row) {
   const raw = row?.summary;
@@ -48,9 +53,6 @@ const orderedDatasets = computed(() => {
     name: d.name || d.id || 'Dataset',
     summary: summaryOf(d),
     table_count: Number(d.table_count ?? summaryOf(d)?.table_count ?? 0),
-    physical_table_count: Number(
-      d.physical_table_count ?? summaryOf(d)?.physical_table_count ?? 0
-    ),
     read_only: Boolean(d.read_only),
     summary_updated_at: d.summary_updated_at || null,
     loaded:
@@ -63,57 +65,50 @@ const orderedDatasets = computed(() => {
 const selectedDataset = computed(
   () => orderedDatasets.value.find((d) => d.id === props.selectedDatasetId) || null
 );
-
 const selectedSummary = computed(() => selectedDataset.value?.summary || {});
+const localRunTargets = computed(() => orderedDatasets.value.filter((d) => !d.read_only));
+
+// The API decides who manages analyses; the prop keeps the button hidden while it loads.
+const canManageAnalyses = computed(() => props.canManage && analyses.value.can_manage !== false);
 
 const runnableSqlContributions = computed(() =>
-  catalogContributions.value.filter(
-    (c) => c.runnable && contributionKinds(c).includes('sql')
-  )
+  catalogContributions.value.filter((c) => c.runnable && contributionKinds(c).includes('sql'))
 );
 
-// Only analyses belong here: importers live on the Project datasets tab, Postgres extensions
-// and sample data in the full catalog.
-const analysisCatalogRows = computed(() =>
-  catalogContributions.value.filter(isProjectAnalysisContribution)
-);
+const addReady = computed(() => filterAvailable(
+  analyses.value.available.filter((a) => isAddable(a))
+));
+const addUnavailable = computed(() => filterAvailable(
+  analyses.value.available.filter((a) => !isAddable(a))
+));
 
-function toolReadiness(row) {
-  const kinds = contributionKinds(row);
-  if (kinds.includes('postgres_extension')) {
-    return { state: 'extension', label: 'Install on Postgres' };
-  }
-  if (kinds.includes('sql') && row.runnable) {
-    if (!selectedDataset.value?.loaded) {
-      return { state: 'needs_data', label: 'Load data first' };
-    }
-    const sigs = signalsByDataset.value[props.selectedDatasetId];
-    if (sigs === undefined) return { state: 'checking', label: 'Checking signals…' };
-    const signalTypes = new Set(
-      (sigs?.signals || []).map((s) => String(s.signal_type || s.name || '').toLowerCase())
-    );
-    if (row.slug === 'w4h-sql-compute-mets') {
-      const ok = signalTypes.has('calories') && signalTypes.has('weight');
-      return ok
-        ? { state: 'ready', label: 'Ready' }
-        : { state: 'missing', label: 'Missing calories or weight' };
-    }
-    return signalTypes.size
-      ? { state: 'ready', label: 'Ready' }
-      : { state: 'missing', label: 'No mapped signals' };
-  }
-  if (kinds.includes('notebook') || kinds.includes('cli')) {
-    return selectedDataset.value?.loaded
-      ? { state: 'manual', label: 'Notebook / CLI' }
-      : { state: 'needs_data', label: 'Load data first' };
-  }
-  return { state: 'manual', label: 'See catalog' };
+function isAddable(a) {
+  return ['ready', 'notebook'].includes(a.readiness?.state);
 }
 
-function showReadinessBadge(row) {
-  const readiness = toolReadiness(row);
-  if (readiness.state === 'manual') return false;
-  return true;
+function filterAvailable(rows) {
+  const q = addFilter.value.trim().toLowerCase();
+  if (!q) return rows;
+  return rows.filter((a) => `${a.title} ${a.summary} ${a.key}`.toLowerCase().includes(q));
+}
+
+function readinessClass(state) {
+  return {
+    ready: 'text-bg-success',
+    notebook: 'text-bg-info',
+    missing: 'text-bg-warning',
+    needs_data: 'text-bg-warning',
+    unknown: 'text-bg-light text-dark border',
+    unavailable: 'text-bg-light text-dark border',
+    no_dataset: 'text-bg-light text-dark border',
+  }[state] || 'text-bg-light text-dark border';
+}
+
+function formatWhen(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 async function loadCatalog() {
@@ -125,26 +120,135 @@ async function loadCatalog() {
   }
 }
 
-async function loadSignals(datasetId) {
-  if (!datasetId) return;
-  signalsLoading.value = true;
+let loadSeq = 0;
+async function loadAnalyses() {
+  if (!props.projectId) return;
+  const seq = ++loadSeq;
+  analysesLoading.value = true;
+  analysesError.value = '';
   try {
-    const res = await api.get(`/datasets/${encodeURIComponent(datasetId)}/signals`, authHeaders());
-    signalsByDataset.value = { ...signalsByDataset.value, [datasetId]: res.data };
-  } catch {
-    signalsByDataset.value = { ...signalsByDataset.value, [datasetId]: { signals: [] } };
+    const params = props.selectedDatasetId ? { dataset_id: props.selectedDatasetId } : {};
+    const res = await api.get(`/projects/${encodeURIComponent(props.projectId)}/analyses`, {
+      ...authHeaders(),
+      params,
+    });
+    if (seq !== loadSeq) return;
+    analyses.value = {
+      items: res.data?.items || [],
+      available: res.data?.available || [],
+      can_manage: res.data?.can_manage,
+    };
+  } catch (err) {
+    if (seq !== loadSeq) return;
+    analysesError.value = err.response?.data?.error || err.message || 'Could not load analyses.';
   } finally {
-    signalsLoading.value = false;
+    if (seq === loadSeq) analysesLoading.value = false;
   }
 }
 
-watch(
-  () => props.selectedDatasetId,
-  (id) => {
-    if (id && signalsByDataset.value[id] === undefined) loadSignals(id);
-  },
-  { immediate: true }
-);
+async function addAnalysis(item) {
+  busyKey.value = item.key;
+  actionError.value = '';
+  try {
+    await api.post(
+      `/projects/${encodeURIComponent(props.projectId)}/analyses`,
+      { key: item.key },
+      authHeaders()
+    );
+    addModal?.hide();
+    await loadAnalyses();
+  } catch (err) {
+    actionError.value = err.response?.data?.error || err.message || 'Could not add the analysis.';
+  } finally {
+    busyKey.value = '';
+  }
+}
+
+async function removeAnalysis(item) {
+  if (!window.confirm(`Remove “${item.title}” from this project's Analytics tab? You can add it back later.`)) return;
+  busyKey.value = item.key;
+  actionError.value = '';
+  try {
+    await api.delete(
+      `/projects/${encodeURIComponent(props.projectId)}/analyses/${encodeURIComponent(item.key)}`,
+      authHeaders()
+    );
+    await loadAnalyses();
+  } catch (err) {
+    actionError.value = err.response?.data?.error || err.message || 'Could not remove the analysis.';
+  } finally {
+    busyKey.value = '';
+  }
+}
+
+async function openAsNotebook(item) {
+  if (!props.selectedDatasetId) return;
+  busyKey.value = `nb:${item.key}`;
+  actionError.value = '';
+  try {
+    const res = await api.get(
+      `/projects/${encodeURIComponent(props.projectId)}/analyses/${encodeURIComponent(item.key)}/notebook`,
+      { ...authHeaders(), params: { dataset_id: props.selectedDatasetId }, responseType: 'blob' }
+    );
+    const blob = new Blob([res.data], { type: 'application/x-ipynb+json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${item.key.replace(/^builtin:/, '').replace(/[^a-z0-9_-]+/gi, '-')}.ipynb`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    let message = err.message || 'Could not build the notebook.';
+    const data = err.response?.data;
+    if (data instanceof Blob) {
+      try {
+        message = JSON.parse(await data.text()).error || message;
+      } catch {
+        /* keep message */
+      }
+    }
+    actionError.value = message;
+  } finally {
+    busyKey.value = '';
+  }
+}
+
+function canRun(item) {
+  return (
+    canManageAnalyses.value &&
+    item.type === 'contribution' &&
+    item.runs_in_app &&
+    item.readiness?.state === 'ready' &&
+    Boolean(selectedDataset.value?.loaded) &&
+    !selectedDataset.value?.read_only
+  );
+}
+
+function runLabel(item) {
+  if (item.role !== 'producer') return 'Run';
+  return item.producer?.last_success ? 'Re-run' : 'Run';
+}
+
+function openRunDialog(item) {
+  if (!canRun(item)) return;
+  runDialogRef.value?.open({ slug: item.slug, datasetId: props.selectedDatasetId });
+}
+
+function openAddDialog() {
+  actionError.value = '';
+  addFilter.value = '';
+  showUnavailable.value = false;
+  addModal?.show();
+}
+
+function onRunComplete(payload) {
+  emit('run-complete', payload);
+  loadAnalyses();
+}
+
+function onDatasetChange(event) {
+  emit('update:selectedDatasetId', event.target.value);
+}
 
 watch(
   orderedDatasets,
@@ -160,62 +264,40 @@ watch(
   { immediate: true }
 );
 
-onMounted(loadCatalog);
+watch(
+  () => [props.projectId, props.selectedDatasetId],
+  () => loadAnalyses(),
+  { immediate: true }
+);
 
 onMounted(() => {
-  if (!instructModalEl.value) return;
-  instructModal = new Modal(instructModalEl.value);
+  loadCatalog();
+  if (addModalEl.value) addModal = new Modal(addModalEl.value);
 });
 
-function onDatasetChange(event) {
-  emit('update:selectedDatasetId', event.target.value);
-}
-
-function openRunDialog(slug) {
-  if (!props.canManage) return;
-  runDialogRef.value?.open({
-    slug,
-    datasetId: props.selectedDatasetId,
-  });
-}
-
-function openRunDialogGeneric() {
-  if (!props.canManage || !runnableSqlContributions.value.length) return;
-  openRunDialog(runnableSqlContributions.value[0]?.slug);
-}
-
-function openInstructions(row) {
-  instructRow.value = row;
-  instructModal?.show();
-}
-
-function onRunComplete(payload) {
-  emit('run-complete', payload);
-  if (payload?.datasetId) loadSignals(payload.datasetId);
-}
-
-const localRunTargets = computed(() => orderedDatasets.value.filter((d) => !d.read_only));
-
+onBeforeUnmount(() => {
+  addModal?.dispose();
+  addModal = null;
+});
 </script>
 
 <template>
-  <!-- Tab page, not a card: the sections below (Explore signals, cohort, …) are the cards. -->
+  <!-- Tab page, not a card: each added analysis below is a card. -->
   <div class="project-tab-page">
     <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
       <div>
         <h5 class="mb-1">Project analytics</h5>
         <p class="small text-muted mb-0">
-          Chart the dataset's signals, compare a selected cohort to a control group, then run
-          analyses against the same dataset.
+          The analyses this project uses, for the selected dataset.
         </p>
       </div>
       <button
-        v-if="canManage && runnableSqlContributions.length && selectedDataset?.loaded"
+        v-if="canManageAnalyses"
         type="button"
         class="btn btn-sm btn-primary flex-shrink-0"
-        @click="openRunDialogGeneric"
+        @click="openAddDialog"
       >
-        <i class="bi bi-play-fill" aria-hidden="true"></i> Run analysis…
+        <i class="bi bi-plus-lg" aria-hidden="true"></i> Add analysis
       </button>
     </div>
 
@@ -227,8 +309,9 @@ const localRunTargets = computed(() => orderedDatasets.value.filter((d) => !d.re
     </div>
     <div v-else class="row g-2 align-items-end mb-3">
       <div class="col-md-8">
-        <label class="form-label small mb-0">Dataset</label>
+        <label class="form-label small mb-0" for="analytics-dataset">Dataset</label>
         <select
+          id="analytics-dataset"
           class="form-select form-select-sm"
           :value="selectedDatasetId"
           @change="onDatasetChange"
@@ -244,85 +327,161 @@ const localRunTargets = computed(() => orderedDatasets.value.filter((d) => !d.re
       </div>
     </div>
 
-    <SignalExplorer
-      :dataset-id="selectedDatasetId"
-      :loaded="Boolean(selectedDataset?.loaded)"
-    />
-
-    <CohortAnalyticsPanel
-      :dataset-id="selectedDatasetId"
-      :loaded="Boolean(selectedDataset?.loaded)"
-    />
-
-    <CachedCohortSummary
-      v-if="selectedDataset?.loaded"
-      :dataset-id="selectedDatasetId"
-      :summary="selectedSummary"
-      :updated-at="selectedDataset?.summary_updated_at || null"
-      :can-manage="canManage"
-      @refreshed="emit('run-complete', { refreshed: true })"
-    />
-
-    <div class="mb-2 d-flex align-items-center justify-content-between gap-2">
-      <div class="small fw-semibold mb-0">Analyses for this dataset</div>
-      <router-link :to="{ name: 'contributions' }" class="small text-decoration-none">
-        Browse full catalog →
-      </router-link>
+    <div v-if="actionError" class="alert alert-danger small py-2" role="alert">{{ actionError }}</div>
+    <div v-if="analysesError" class="alert alert-warning small py-2" role="alert">
+      {{ analysesError }}
+      <button type="button" class="btn btn-link btn-sm p-0 align-baseline ms-1" @click="loadAnalyses">Retry</button>
     </div>
 
-    <div v-if="!catalogContributions.length" class="small text-muted">Loading analyses…</div>
-    <div v-else-if="!analysisCatalogRows.length" class="small text-muted">No analyses in the catalog yet.</div>
-    <ul v-else class="list-group list-group-flush border rounded">
-      <li
-        v-for="row in analysisCatalogRows"
-        :key="row.slug"
-        class="list-group-item"
-      >
+    <div
+      v-if="!analysesLoading && !analysesError && analyses.items.length === 0"
+      class="text-center border rounded p-4 mb-3"
+    >
+      <i class="bi bi-graph-up fs-3 text-muted" aria-hidden="true"></i>
+      <p class="mb-2 mt-2">No analyses on this project yet.</p>
+      <button v-if="canManageAnalyses" type="button" class="btn btn-sm btn-primary" @click="openAddDialog">
+        <i class="bi bi-plus-lg" aria-hidden="true"></i> Add analysis
+      </button>
+      <p v-else class="small text-muted mb-0">A project Admin can add analyses.</p>
+    </div>
+
+    <section
+      v-for="item in analyses.items"
+      :key="item.key"
+      class="analysis-block mb-3"
+      :aria-label="item.title"
+    >
+      <!-- Toolbar shared by every analysis: notebook export and (Admins) remove. -->
+      <div class="d-flex align-items-center justify-content-end gap-1 mb-1 analysis-toolbar">
+        <button
+          type="button"
+          class="btn btn-sm btn-link text-decoration-none"
+          :disabled="!selectedDatasetId || busyKey === `nb:${item.key}`"
+          :title="`Download ${item.title} as a Python notebook that uses your own API key`"
+          @click="openAsNotebook(item)"
+        >
+          <span v-if="busyKey === `nb:${item.key}`" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+          <i v-else class="bi bi-journal-code me-1" aria-hidden="true"></i>Open as notebook
+        </button>
+        <div v-if="canManageAnalyses" class="dropdown">
+          <button
+            type="button"
+            class="btn btn-sm btn-link text-muted"
+            data-bs-toggle="dropdown"
+            aria-expanded="false"
+            :aria-label="`More actions for ${item.title}`"
+          >
+            <i class="bi bi-three-dots" aria-hidden="true"></i>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li v-if="item.type === 'contribution' && item.slug">
+              <router-link class="dropdown-item" :to="{ name: 'contributionDetail', params: { slug: item.slug } }">
+                Details in catalog
+              </router-link>
+            </li>
+            <li>
+              <button type="button" class="dropdown-item text-danger" :disabled="busyKey === item.key" @click="removeAnalysis(item)">
+                Remove from project
+              </button>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <template v-if="item.key === 'builtin:signal-explorer'">
+        <SignalExplorer :dataset-id="selectedDatasetId" :loaded="Boolean(selectedDataset?.loaded)" />
+      </template>
+      <template v-else-if="item.key === 'builtin:cohort-compare'">
+        <CohortAnalyticsPanel :dataset-id="selectedDatasetId" :loaded="Boolean(selectedDataset?.loaded)" />
+      </template>
+      <template v-else-if="item.key === 'builtin:cohort-summary'">
+        <CachedCohortSummary
+          v-if="selectedDataset?.loaded"
+          :dataset-id="selectedDatasetId"
+          :summary="selectedSummary"
+          :updated-at="selectedDataset?.summary_updated_at || null"
+          :can-manage="canManage"
+          @refreshed="emit('run-complete', { refreshed: true })"
+        />
+        <div v-else class="card p-3 small text-muted">Cohort summary appears once the dataset is loaded.</div>
+      </template>
+
+      <!-- Catalog analysis card -->
+      <div v-else class="card p-3">
         <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
           <div class="flex-grow-1 min-w-0">
-            <div class="fw-semibold">{{ row.title || row.slug }}</div>
-            <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
-              <ContributionKindBadges :row="row" />
-              <span
-                v-if="showReadinessBadge(row)"
-                class="badge rounded-pill"
-                :class="{
-                  'text-bg-success': toolReadiness(row).state === 'ready',
-                  'text-bg-secondary': toolReadiness(row).state === 'extension',
-                  'text-bg-warning': toolReadiness(row).state === 'missing' || toolReadiness(row).state === 'needs_data',
-                  'text-bg-light text-dark': toolReadiness(row).state === 'checking',
-                }"
-              >{{ toolReadiness(row).label }}</span>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <h6 class="mb-0 text-break">{{ item.title }}</h6>
+              <span v-if="item.version" class="small text-muted">v{{ item.version }}</span>
             </div>
-            <p v-if="row.summary" class="small text-muted mb-0 mt-2">{{ row.summary }}</p>
+            <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+              <span v-if="item.role === 'producer'" class="badge rounded-pill text-bg-primary">
+                <i class="bi bi-database-add me-1" aria-hidden="true"></i>Creates data
+              </span>
+              <ContributionKindBadges v-if="item.kinds" :row="{ kind: item.kinds[0], kinds: item.kinds }" />
+              <span class="badge rounded-pill" :class="readinessClass(item.readiness?.state)">
+                {{ item.readiness?.label }}
+              </span>
+              <span v-if="item.producer?.out_of_date" class="badge rounded-pill text-bg-warning">
+                <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>Out of date
+              </span>
+            </div>
+            <p v-if="item.summary" class="small text-muted mb-0 mt-2">{{ item.summary }}</p>
+
+            <!-- Producer status (ADR-032 §2) -->
+            <div v-if="item.role === 'producer'" class="small mt-2">
+              <div>
+                <span class="text-muted">Output:</span>
+                <code class="ms-1">{{ (item.produces || []).join(', ') || 'derived signal' }}</code>
+                <span v-if="item.producer?.output_present" class="text-success ms-1">
+                  <i class="bi bi-check-circle" aria-hidden="true"></i> in this dataset
+                </span>
+                <span v-else class="text-muted ms-1">not created yet</span>
+              </div>
+              <div v-if="item.producer?.last_run" class="text-muted">
+                Last run {{ formatWhen(item.producer.last_run.started_at) }}
+                <span v-if="item.producer.last_run.started_by">by {{ item.producer.last_run.started_by }}</span>
+                <span v-if="item.producer.last_run.version">· v{{ item.producer.last_run.version }}</span>
+                ·
+                <span :class="{
+                  'text-success': item.producer.last_run.status === 'succeeded',
+                  'text-danger': item.producer.last_run.status === 'failed',
+                }">{{ item.producer.last_run.status }}</span>
+              </div>
+              <div v-if="item.producer?.out_of_date" class="text-warning-emphasis">
+                New data was imported after the last successful run. Re-run to update the output.
+              </div>
+            </div>
+            <div v-else-if="item.readiness?.state === 'notebook'" class="small text-muted mt-2">
+              Runs outside the app: open it as a notebook, or use its CLI.
+            </div>
           </div>
-          <div class="d-flex gap-1 flex-shrink-0">
-          <button
-            v-if="canManage && row.runnable && contributionKinds(row).includes('sql') && toolReadiness(row).state === 'ready'"
-            type="button"
-            class="btn btn-sm btn-primary"
-            @click="openRunDialog(row.slug)"
-          >
-            Run
-          </button>
-          <button
-            v-else-if="contributionKinds(row).includes('postgres_extension') || contributionKinds(row).includes('notebook') || contributionKinds(row).includes('cli')"
-            type="button"
-            class="btn btn-sm btn-outline-secondary"
-            @click="openInstructions(row)"
-          >
-            Instructions
-          </button>
-          <router-link
-            :to="{ name: 'contributionDetail', params: { slug: row.slug } }"
-            class="btn btn-sm btn-outline-secondary"
-          >
-            Details
-          </router-link>
+
+          <div class="d-flex flex-wrap gap-1 flex-shrink-0">
+            <button
+              v-if="canRun(item)"
+              type="button"
+              class="btn btn-sm"
+              :class="item.producer?.out_of_date ? 'btn-warning' : 'btn-primary'"
+              @click="openRunDialog(item)"
+            >
+              <i class="bi bi-play-fill" aria-hidden="true"></i> {{ runLabel(item) }}
+            </button>
+            <a
+              v-if="jupyterUrl && !item.runs_in_app"
+              :href="jupyterUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-sm btn-outline-secondary"
+            >
+              JupyterLab <i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i>
+            </a>
           </div>
         </div>
-      </li>
-    </ul>
+      </div>
+    </section>
+
+    <div v-if="analysesLoading && !analyses.items.length" class="small text-muted">Loading analyses…</div>
   </div>
 
   <RunContributionDialog
@@ -336,40 +495,94 @@ const localRunTargets = computed(() => orderedDatasets.value.filter((d) => !d.re
     @run-complete="onRunComplete"
   />
 
-  <div class="modal fade" tabindex="-1" ref="instructModalEl" aria-hidden="true">
-    <div class="modal-dialog">
+  <!-- + Add analysis: what this project's data can run, ready first. -->
+  <div class="modal fade" tabindex="-1" ref="addModalEl" aria-labelledby="add-analysis-title" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
       <div class="modal-content">
         <div class="modal-header">
-          <h5 class="modal-title">{{ instructRow?.title || 'Run instructions' }}</h5>
+          <h5 id="add-analysis-title" class="modal-title">Add analysis</h5>
           <button type="button" class="btn-close" aria-label="Close" data-bs-dismiss="modal"></button>
         </div>
-        <div class="modal-body small">
-          <template v-if="instructRow && contributionKinds(instructRow).includes('postgres_extension')">
-            <p>
-              <strong>{{ instructRow.title }}</strong> is a PostgreSQL extension — install it on your
-              institution’s Postgres (<code>CREATE EXTENSION</code>), then query mapped dataset tables
-              from a notebook or SQL client.
-            </p>
-            <p class="mb-0">W4H lists the extension in Contributions; it does not run it per dataset from the app.</p>
-          </template>
-          <template v-else-if="instructRow">
-            <p>
-              Run this tool from the contribution repo’s notebook or CLI against
-              <strong>{{ selectedDataset?.name || 'your dataset' }}</strong>.
-            </p>
-            <p v-if="jupyterUrl" class="mb-2">
-              <a :href="jupyterUrl" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary">
-                Open JupyterLab
-                <i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i>
-              </a>
-            </p>
-            <pre class="p-2 border rounded bg-light mb-2">W4H_DATASET_ID={{ selectedDatasetId || '&lt;dataset-id&gt;' }} # see contribution README</pre>
-            <router-link :to="{ name: 'contributionDetail', params: { slug: instructRow.slug } }">
-              View full setup in Contributions →
-            </router-link>
-          </template>
+        <div class="modal-body">
+          <p class="small text-muted mb-2">
+            For <strong>{{ selectedDataset?.name || 'the selected dataset' }}</strong>.
+            Analyses marked <span class="badge text-bg-primary">Creates data</span> write a new signal into the dataset.
+          </p>
+          <input
+            v-model="addFilter"
+            type="search"
+            class="form-control form-control-sm mb-3"
+            placeholder="Filter analyses"
+            aria-label="Filter analyses"
+          />
+          <div v-if="actionError" class="alert alert-danger small py-2" role="alert">{{ actionError }}</div>
+
+          <div v-if="!addReady.length" class="small text-muted mb-2">
+            Nothing new can run on this dataset yet.
+          </div>
+          <ul v-else class="list-group mb-3">
+            <li v-for="a in addReady" :key="a.key" class="list-group-item d-flex gap-2 align-items-start">
+              <div class="flex-grow-1 min-w-0">
+                <div class="fw-semibold text-break">{{ a.title }}</div>
+                <div class="d-flex flex-wrap gap-1 mt-1">
+                  <span v-if="a.type === 'builtin'" class="badge rounded-pill text-bg-secondary">Built-in</span>
+                  <span v-if="a.role === 'producer'" class="badge rounded-pill text-bg-primary">Creates data</span>
+                  <span class="badge rounded-pill" :class="readinessClass(a.readiness?.state)">{{ a.readiness?.label }}</span>
+                </div>
+                <p v-if="a.summary" class="small text-muted mb-0 mt-1">{{ a.summary }}</p>
+              </div>
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-primary flex-shrink-0"
+                :disabled="busyKey === a.key"
+                @click="addAnalysis(a)"
+              >
+                Add
+              </button>
+            </li>
+          </ul>
+
+          <button
+            v-if="addUnavailable.length"
+            type="button"
+            class="btn btn-link btn-sm p-0 text-decoration-none"
+            :aria-expanded="showUnavailable"
+            @click="showUnavailable = !showUnavailable"
+          >
+            <i class="bi" :class="showUnavailable ? 'bi-chevron-down' : 'bi-chevron-right'" aria-hidden="true"></i>
+            {{ showUnavailable ? 'Hide' : 'Show' }} unavailable ({{ addUnavailable.length }})
+          </button>
+          <ul v-if="showUnavailable" class="list-group list-group-flush mt-2">
+            <li v-for="a in addUnavailable" :key="a.key" class="list-group-item d-flex gap-2 align-items-start">
+              <div class="flex-grow-1 min-w-0 text-muted">
+                <div class="fw-semibold text-break">{{ a.title }}</div>
+                <div class="small">{{ a.readiness?.label }}</div>
+              </div>
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-secondary flex-shrink-0"
+                :disabled="busyKey === a.key"
+                title="Add now; it becomes runnable once the dataset has the signals it needs"
+                @click="addAnalysis(a)"
+              >
+                Add anyway
+              </button>
+            </li>
+          </ul>
+        </div>
+        <div class="modal-footer justify-content-between">
+          <router-link :to="{ name: 'contributions' }" class="small text-decoration-none" @click="addModal?.hide()">
+            Browse full catalog →
+          </router-link>
+          <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button>
         </div>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.analysis-toolbar {
+  min-height: 1.75rem;
+}
+</style>
