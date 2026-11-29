@@ -11,7 +11,8 @@ const props = defineProps({
   settingsLink: { type: Boolean, default: false },
 });
 
-const days = ref(30);
+// 'all' = everything recorded since the install began. Send always uses 'all'.
+const days = ref('all');
 const format = ref('csv');
 const mailConfigured = ref(false);
 const telemetryConfigured = ref(false);
@@ -88,7 +89,7 @@ async function download() {
     const match = disposition.match(/filename="?([^"]+)"?/);
     const filename = match
       ? match[1]
-      : `w4h-usage-${days.value}d-${new Date().toISOString().slice(0, 10)}.${format.value}`;
+      : `w4h-usage-${days.value === 'all' ? 'all' : `${days.value}d`}-${new Date().toISOString().slice(0, 10)}.${format.value}`;
     const url = window.URL.createObjectURL(res.data);
     const link = document.createElement('a');
     link.href = url;
@@ -111,7 +112,8 @@ async function loadPreview() {
   try {
     const res = await api.get('config/usage-export', {
       ...authHeaders(),
-      params: { days: days.value, format: 'json' },
+      // The preview shows exactly what Send sends: everything up to now.
+      params: { days: 'all', format: 'json' },
     });
     preview.value = res.data;
   } catch (err) {
@@ -140,7 +142,6 @@ async function send() {
     const res = await api.post(
       'config/usage-export/send',
       {
-        days: days.value,
         format: format.value,
         window_end: meta.window.to,
         expected_row_count: meta.row_count,
@@ -192,11 +193,13 @@ onBeforeUnmount(() => {
   <div>
     <p class="small text-muted mb-3">
       Pseudonymous usage rows (event, time, duration, route template). No names, emails, IDs or file paths.
+      <strong>Send to W4H team</strong> always sends everything recorded so far; the period applies to downloads.
     </p>
     <div class="d-flex flex-wrap align-items-end gap-2">
       <div>
         <label class="form-label small mb-1" for="usage-export-days">Period</label>
-        <select id="usage-export-days" v-model.number="days" class="form-select form-select-sm">
+        <select id="usage-export-days" v-model="days" class="form-select form-select-sm">
+          <option value="all">Everything</option>
           <option :value="7">7 days</option>
           <option :value="14">14 days</option>
           <option :value="30">30 days</option>
@@ -252,8 +255,7 @@ onBeforeUnmount(() => {
                 <dt class="col-sm-3 text-muted fw-normal">Scope</dt>
                 <dd class="col-sm-9">{{ scopeLabel }}</dd>
                 <dt class="col-sm-3 text-muted fw-normal">Window</dt>
-                <dd class="col-sm-9">{{ preview.meta.window.from }} – {{ preview.meta.window.to }}
-                  ({{ preview.meta.window.days }} days)</dd>
+                <dd class="col-sm-9">Everything recorded up to {{ preview.meta.window.to }}</dd>
                 <dt class="col-sm-3 text-muted fw-normal">Rows</dt>
                 <dd class="col-sm-9">{{ preview.meta.row_count }}</dd>
                 <dt class="col-sm-3 text-muted fw-normal">Install ID</dt>
