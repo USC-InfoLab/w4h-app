@@ -43,7 +43,6 @@
         </ul>
 
         <div class="nav-trailing ms-md-auto mt-2 mt-md-0 d-flex align-items-center gap-1">
-          <TestSessionControl />
           <button
             type="button"
             class="nav-chat-btn"
@@ -125,7 +124,6 @@ import ReportIssueModal from '@/components/ReportIssueModal.vue';
 import TeamProjectSwitcher from '@/components/TeamProjectSwitcher.vue';
 import { clearUsageSessionFlags } from '@/utils/clientUsage';
 import { isScopedTeamAdmin } from '@/utils/roles';
-import TestSessionControl from './TestSessionControl.vue';
 import { useTeamContext } from '@/composables/useTeamContext';
 import { useChatStore } from '@/stores/chat';
 

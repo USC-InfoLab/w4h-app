@@ -117,7 +117,7 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 ### `src/views/docs/`
 - DocsView.vue
 
-## Components (54)
+## Components (53)
 
 ### `src/components/`
 - AboutModal.vue
@@ -146,7 +146,6 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 - RichDocEditor.vue
 - TeamAiSettings.vue
 - TeamProjectSwitcher.vue
-- TestSessionControl.vue
 - UsageExportCard.vue
 - WhatsNewModal.vue
 
