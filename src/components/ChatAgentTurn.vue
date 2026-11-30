@@ -22,8 +22,13 @@
           <span class="text-muted ms-auto text-nowrap">
             {{ a.rows.length.toLocaleString() }}{{ a.truncated ? '+' : '' }} rows · {{ a.duration_ms }} ms
           </span>
+          <div v-if="a.chart" class="btn-group btn-group-sm" role="group" aria-label="Show as">
+            <button type="button" class="btn btn-outline-secondary" :class="{ active: !asTable[ai] }" :aria-pressed="!asTable[ai]" @click="asTable[ai] = false">Chart</button>
+            <button type="button" class="btn btn-outline-secondary" :class="{ active: asTable[ai] }" :aria-pressed="!!asTable[ai]" @click="asTable[ai] = true">Table</button>
+          </div>
         </div>
-        <div class="agent-table-wrap">
+        <ChatChart v-if="a.chart && !asTable[ai]" :artifact="a" />
+        <div v-else class="agent-table-wrap">
           <table class="table table-sm table-striped mb-0">
             <thead>
               <tr><th v-for="c in a.columns" :key="c.name" scope="col">{{ c.name }}</th></tr>
@@ -100,6 +105,8 @@
         <div v-if="state[ai]?.error" class="text-danger mt-1" role="alert">{{ state[ai].error }}</div>
       </div>
 
+      <ChatChart v-else-if="a.kind === 'chart'" :artifact="a" />
+
       <div v-else-if="a.kind === 'link'">
         <RouterLink :to="a.path" class="btn btn-outline-primary btn-sm">
           <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>{{ a.label || a.path }}
@@ -110,8 +117,11 @@
 </template>
 
 <script setup>
-import { computed, reactive } from 'vue';
+import { computed, defineAsyncComponent, reactive } from 'vue';
 import { api, authHeaders } from '@/utils/api';
+
+// ECharts stays out of the main bundle (ADR-029).
+const ChatChart = defineAsyncComponent(() => import('@/components/viz/ChatChart.vue'));
 
 const props = defineProps({
   steps: { type: Array, default: () => [] },
@@ -129,9 +139,16 @@ const TOOL_LABELS = {
   list_contributions: 'Searching contributions',
   search_help: 'Searching Help',
   run_query: 'Running a query',
+  ts_resample: 'Resampling a signal',
+  ts_align: 'Aligning signals',
+  ts_coverage: 'Measuring coverage',
+  ts_rolling: 'Computing a rolling statistic',
+  ts_compare_periods: 'Comparing periods',
+  show_chart: 'Drawing a chart',
 };
 
 const expanded = reactive({});
+const asTable = reactive({});
 const state = reactive({});
 const readOnly = computed(() => props.live);
 const stepsLabel = computed(() => {
