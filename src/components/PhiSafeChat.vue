@@ -50,6 +50,12 @@
               v-html="renderChatMarkdown(replies[i].text)"
             ></div>
           </div>
+          <ChatAgentTurn
+            v-if="turnExtras[turnKey(i)]"
+            class="mt-2"
+            :steps="turnExtras[turnKey(i)].steps"
+            :artifacts="turnExtras[turnKey(i)].artifacts"
+          />
           <div
             v-if="available && !loading && i === messages.length - 1 && replies[i].suggestions.length"
             class="phi-suggestions mt-2"
@@ -68,6 +74,13 @@
       </div>
 
       <div v-if="loading" class="mb-3">
+        <ChatAgentTurn
+          v-if="liveSteps.length"
+          class="mb-2"
+          :steps="liveSteps"
+          :artifacts="liveArtifacts"
+          live
+        />
         <div
           v-if="streamVisible"
           class="phi-bubble phi-bubble--assistant rounded px-3 py-2 mb-1"
@@ -218,6 +231,7 @@ import { useUIStore } from '@/stores/ui';
 import { useTeamContext } from '@/composables/useTeamContext';
 import { canAccessAdminUi } from '@/utils/roles';
 import { useDictation } from '@/composables/useDictation';
+import ChatAgentTurn from '@/components/ChatAgentTurn.vue';
 import { renderChatMarkdown, rewriteChatHref } from '@/utils/chatMarkdown';
 import {
   finalSseEvent, makeSseReader, parseChatReply, parseErrorData, visibleStreamText,
@@ -229,6 +243,12 @@ const samples = {
     'How do I import Fitbit CSV into my team catalog?',
     'Help me draft wearable-data privacy language for IRB.',
     'Give a notebook snippet to plot a mapped heart-rate column.',
+  ],
+  // In a project the assistant can look at the data (ADR-034): it sees summaries, you see the rows.
+  project: [
+    'What data does this project have?',
+    'Average heart rate per subject per day, as a table.',
+    'Compute METs per minute from calories and keep them as a signal.',
   ],
   admin: [
     'How do I set up SMTP for the platform?',
@@ -251,6 +271,14 @@ const loading = ref(false);
 const error = ref('');
 const errorDetail = ref('');
 const streamText = ref('');
+// Agent steps and their results (tables, confirm cards) for this session only: row values are
+// never stored in the conversation or sent back to the model.
+const liveSteps = ref([]);
+const liveArtifacts = ref([]);
+const turnExtras = ref({});
+function turnKey(i) {
+  return `${activeConversation.value?.id || ''}:${i}`;
+}
 // Text files for the next question only; w4h-api scans them and rejects data rows.
 const MAX_FILES = 5;
 const MAX_FILE_BYTES = 100_000;
@@ -301,7 +329,10 @@ const available = computed(() => !!status.value?.available);
 const emptyHint = computed(() => (isAdminUI.value
   ? 'Ask how to set up and run the platform. For example:'
   : 'Ask about using W4H, importing data, IRB drafting or analysis. For example:'));
-const sampleQuestions = computed(() => (isAdminUI.value ? samples.admin : samples.app));
+const sampleQuestions = computed(() => {
+  if (isAdminUI.value) return samples.admin;
+  return activeProject.value?.id ? samples.project : samples.app;
+});
 const placeholder = 'Ask anything about W4H…';
 
 /** "adminProjectsEdit" → "Admin projects edit". */
@@ -575,6 +606,21 @@ function nearBottom() {
 }
 
 function onStreamEvent(ev) {
+  if (ev.type === 'tool_start') {
+    liveSteps.value = [...liveSteps.value, { id: ev.id, name: ev.name, pending: true }];
+    if (nearBottom()) nextTick(scrollToBottom);
+    return;
+  }
+  if (ev.type === 'tool_end') {
+    const step = { id: ev.id, name: ev.name, ok: ev.ok, summary: ev.summary, ms: ev.ms };
+    const idx = liveSteps.value.findIndex((x) => x.id === ev.id);
+    liveSteps.value = idx >= 0
+      ? liveSteps.value.map((x, j) => (j === idx ? step : x))
+      : [...liveSteps.value, step];
+    if (ev.ui) liveArtifacts.value = [...liveArtifacts.value, { ...ev.ui, tool: ev.name, step_id: ev.id }];
+    if (nearBottom()) nextTick(scrollToBottom);
+    return;
+  }
   if (ev.type !== 'delta') return;
   const follow = nearBottom(); // do not pull back someone reading earlier text
   streamText.value += ev.text || '';
@@ -608,6 +654,18 @@ async function postChat(payload) {
   }
 }
 
+/** Attach this answer's steps and results to its message (index = count - 1). */
+function keepAgentTurn(convId, messageCount) {
+  if (!liveSteps.value.length && !liveArtifacts.value.length) return;
+  turnExtras.value = {
+    ...turnExtras.value,
+    [`${convId}:${messageCount - 1}`]: {
+      steps: liveSteps.value.map((x) => ({ ...x, pending: false })),
+      artifacts: liveArtifacts.value,
+    },
+  };
+}
+
 async function send(preset, { confirmed = false, reviewedFiles = null } = {}) {
   // A clicked suggestion leaves the draft and its files in place.
   const sentFiles = reviewedFiles || (preset ? [] : [...files.value]);
@@ -636,6 +694,8 @@ async function send(preset, { confirmed = false, reviewedFiles = null } = {}) {
   recallDraft = '';
   nextTick(resizeInput);
   streamText.value = '';
+  liveSteps.value = [];
+  liveArtifacts.value = [];
   addMenuOpen.value = false;
   conv.messages = [...(conv.messages || []), { role: 'user', content: text, ctx }];
   loading.value = true;
@@ -656,11 +716,13 @@ async function send(preset, { confirmed = false, reviewedFiles = null } = {}) {
     const done = await postChat(payload);
     // Closed or switched tabs while waiting: store the answer without pulling the user back.
     if (done.conversation) chatStore.applyConversation(done.conversation, { activate: mounted });
+    keepAgentTurn(conv.id, done.conversation?.messages?.length ?? conv.messages.length + 1);
     if (mounted) await refreshStatus();
   } catch (err) {
     const partial = stoppedByUser ? streamVisible.value : '';
-    if (partial) {
-      conv.messages = [...conv.messages, { role: 'assistant', content: `${partial}\n\n_Stopped._` }];
+    if (partial || (stoppedByUser && liveSteps.value.length)) {
+      conv.messages = [...conv.messages, { role: 'assistant', content: `${partial}\n\n_Stopped._`.trim() }];
+      keepAgentTurn(conv.id, conv.messages.length);
     } else {
       conv.messages = conv.messages.slice(0, -1);
       // Nothing was answered: give the question back so it can be edited and resent.
@@ -679,6 +741,8 @@ async function send(preset, { confirmed = false, reviewedFiles = null } = {}) {
   } finally {
     loading.value = false;
     streamText.value = '';
+    liveSteps.value = [];
+    liveArtifacts.value = [];
     answerAbort = null;
     await nextTick();
     // After the watcher above has seen the question go back into the box.

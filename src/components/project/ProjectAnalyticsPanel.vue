@@ -10,6 +10,7 @@ import RunContributionDialog from '@/components/project/RunContributionDialog.vu
 const CohortAnalyticsPanel = defineAsyncComponent(() => import('@/components/project/CohortAnalyticsPanel.vue'));
 // Charts pull in ECharts — load it only when the Analytics tab is opened (ADR-029).
 import CachedCohortSummary from '@/components/project/CachedCohortSummary.vue';
+import AskSqlCard from '@/components/project/AskSqlCard.vue';
 const SignalExplorer = defineAsyncComponent(() => import('@/components/viz/SignalExplorer.vue'));
 
 const props = defineProps({
@@ -393,6 +394,14 @@ onBeforeUnmount(() => {
       </template>
       <template v-else-if="item.key === 'builtin:cohort-compare'">
         <CohortAnalyticsPanel :dataset-id="selectedDatasetId" :loaded="Boolean(selectedDataset?.loaded)" />
+      </template>
+      <template v-else-if="item.key === 'builtin:sql'">
+        <AskSqlCard
+          :project-id="projectId"
+          :dataset-id="selectedDatasetId"
+          :loaded="Boolean(selectedDataset?.loaded)"
+          @saved="emit('run-complete', { datasetId: selectedDatasetId, derived: true })"
+        />
       </template>
       <template v-else-if="item.key === 'builtin:cohort-summary'">
         <CachedCohortSummary
