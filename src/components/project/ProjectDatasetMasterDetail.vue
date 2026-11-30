@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
+import SignalProvenanceList from '@/components/project/SignalProvenanceList.vue';
 import { api, authHeaders } from '@/utils/api';
 import { isImporterContribution } from '@/utils/contributionKinds';
 import { importerSlugForDataset, findLoadedLinkAlternative } from '@/utils/importerSlugForDataset';
@@ -418,6 +419,11 @@ watch(
                   :title="sig.description || sig.name"
                 >{{ signalLabel(sig.name) }}</span>
               </div>
+              <SignalProvenanceList
+                v-if="selected.signals.length && projectId"
+                :project-id="projectId"
+                :dataset-id="selected.id"
+              />
             </div>
             <div class="d-flex flex-column align-items-end gap-1">
               <button

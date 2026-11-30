@@ -13,7 +13,8 @@
         <ul class="list-unstyled mb-0 mt-1 ask-sql-tables">
           <li v-for="s in signals" :key="s.name">
             <button type="button" class="btn btn-link btn-sm p-0 font-monospace" @click="insertTable(s)">{{ s.physical_table }}</button>
-            <span v-if="s.derived" class="badge rounded-pill text-bg-light border ms-1">derived</span>
+            <span v-if="s.provenance?.kind === 'query'" class="badge rounded-pill text-bg-light border ms-1">{{ s.provenance.visibility === 'project' ? 'this project' : 'saved query' }}</span>
+            <span v-else-if="s.provenance?.kind === 'contribution'" class="badge rounded-pill text-bg-light border ms-1">reviewed method</span>
             <span class="text-muted ms-1">{{ (s.columns || []).map(colName).join(', ') }}</span>
           </li>
         </ul>
@@ -66,6 +67,16 @@
                 <option v-for="c in result.columns" :key="c.name" :value="c.name">{{ c.name }}</option>
               </select>
             </div>
+            <div class="col-sm-6">
+              <label class="form-label mb-0" :for="`sig-measure-${uid}`">Measure (optional)</label>
+              <select :id="`sig-measure-${uid}`" v-model="save.measure" class="form-select form-select-sm">
+                <option value="">None</option>
+                <option v-for="m in measures" :key="m.key" :value="m.key">{{ m.label }}</option>
+              </select>
+            </div>
+            <div v-if="measureAlternative" class="col-sm-6 align-self-end text-warning-emphasis">
+              <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>Reviewed method: {{ measureAlternative }}
+            </div>
             <fieldset class="col-12">
               <legend class="form-label mb-0 fs-6">Values</legend>
               <div class="d-flex flex-wrap gap-3">
@@ -84,6 +95,7 @@
             </div>
             <div v-if="saved" class="col-12 text-success" role="status">
               Saved {{ saved.rows.toLocaleString() }} rows as <code>{{ saved.signal }}</code>{{ saved.replaced ? ' (replaced the earlier version)' : '' }}.
+              Only this project sees it until it is validated and shared (Project datasets → Where these signals come from).
             </div>
             <div v-if="saveError" class="col-12 text-danger" role="alert">{{ saveError }}</div>
           </div>
@@ -113,23 +125,33 @@ const result = ref(null);
 const signals = ref([]);
 const editor = ref(null);
 const saveOpen = ref(false);
-const save = reactive({ name: '', subject: '', time: '', values: [] });
+const save = reactive({ name: '', subject: '', time: '', values: [], measure: '' });
 const saving = ref(false);
 const saved = ref(null);
 const saveError = ref('');
+const measures = ref([]);
 
 const colName = (c) => (typeof c === 'string' ? c : c?.name);
 const tableArtifact = computed(() => ({ kind: 'table', ...result.value, purpose: 'Result' }));
 const valueCandidates = computed(() => (result.value?.columns || [])
   .filter((c) => c.name !== save.subject && c.name !== save.time));
+const measureAlternative = computed(() => {
+  const m = measures.value.find((x) => x.key === save.measure);
+  return m?.contributions?.length ? m.contributions.join(', ') : '';
+});
 const canSave = computed(() => !!(save.name.trim() && save.subject && save.values.length));
 
 async function loadSignals() {
   signals.value = [];
   if (!props.datasetId || !props.loaded) return;
   try {
-    const res = await api.get(`/datasets/${props.datasetId}/signals`, authHeaders());
+    const h = authHeaders();
+    const [res, meas] = await Promise.all([
+      api.get(`/datasets/${props.datasetId}/signals`, { ...h, params: { project_id: props.projectId } }),
+      measures.value.length ? null : api.get('/contributions/measures', h).catch(() => null),
+    ]);
     signals.value = res.data?.signals || [];
+    if (meas) measures.value = meas.data?.measures || [];
   } catch {
     signals.value = [];
   }
@@ -190,6 +212,7 @@ async function saveSignal() {
       subject_column: save.subject,
       time_column: save.time || null,
       value_columns: save.values,
+      measure: save.measure || null,
     }, authHeaders());
     saved.value = res.data;
     emit('saved', res.data);

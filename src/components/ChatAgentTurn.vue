@@ -70,6 +70,14 @@
             Saved as <code>derived_{{ stripDerived(a.name) }}</code> in this dataset, with the query recorded.
             Imported data is never changed.
           </div>
+          <div v-if="a.measure" class="text-muted mb-1">Measure: {{ a.measure }}</div>
+          <div v-if="a.reviewed_alternative" class="alert alert-warning py-1 px-2 mb-1">
+            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+            A reviewed method already computes this<template v-if="a.reviewed_alternative.signals?.length">
+              (in this dataset as <code>{{ a.reviewed_alternative.signals.map((x) => x.signal).join(', ') }}</code>)</template><template v-else-if="a.reviewed_alternative.contributions?.length">:
+              {{ a.reviewed_alternative.contributions.map((c) => c.title).join(', ') }}</template>.
+            Prefer it for results you will publish.
+          </div>
           <div class="text-muted mb-1">
             Subject <code>{{ a.subject_column }}</code><template v-if="a.time_column"> · time <code>{{ a.time_column }}</code></template>
             · values <code>{{ (a.value_columns || []).join(', ') }}</code>
@@ -209,9 +217,12 @@ async function confirm(a, ai) {
         time_column: a.time_column,
         value_columns: a.value_columns,
         description: a.description,
+        measure: a.measure || null,
       }, h);
       const d = res.data || {};
-      state[ai] = { done: `Saved ${Number(d.rows || 0).toLocaleString()} rows as ${d.signal}${d.replaced ? ' (replaced the earlier version)' : ''}.` };
+      state[ai] = {
+        done: `Saved ${Number(d.rows || 0).toLocaleString()} rows as ${d.signal}${d.replaced ? ' (replaced the earlier version)' : ''}. Only this project sees it until a project member validates it and it is shared with the dataset.`,
+      };
     } else {
       state[ai] = { error: 'Unknown action.' };
     }
