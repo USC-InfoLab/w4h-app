@@ -151,8 +151,8 @@ const nextSteps = computed(() => {
 
     <p class="small text-muted mt-3 mb-0">
       Discover datasets other teams marked Discoverable in
-      <router-link :to="{ name: 'adminDatasets' }">Datasets</router-link>
-      (nav). Those are metadata only until they share.
+      the team's <router-link :to="{ name: 'adminDatasets' }">dataset catalog</router-link>.
+      Those are metadata only until they share.
     </p>
   </div>
 </template>

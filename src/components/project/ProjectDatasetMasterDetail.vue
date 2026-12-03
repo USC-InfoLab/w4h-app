@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import SignalProvenanceList from '@/components/project/SignalProvenanceList.vue';
 import { api, authHeaders } from '@/utils/api';
 import { isImporterContribution } from '@/utils/contributionKinds';
-import { importerSlugForDataset, findLoadedLinkAlternative } from '@/utils/importerSlugForDataset';
+import { importerSlugForDataset } from '@/utils/importerSlugForDataset';
 import RunContributionDialog from '@/components/project/RunContributionDialog.vue';
 
 const props = defineProps({
@@ -84,31 +84,6 @@ function onLinkExisting({ linkId, unlinkId, selectId }) {
     archiveUnlinkIfEmpty: true,
   });
   if (selectId) selectedId.value = selectId;
-}
-
-const loadedLinkHint = computed(() => {
-  if (!selected.value || selected.value.table_count > 0 || !runnableContributions.value.length) {
-    return null;
-  }
-  const slug = importerSlugForDataset(selected.value, runnableContributions.value);
-  if (!slug) return null;
-  return findLoadedLinkAlternative({
-    targetDatasetId: selected.value.id,
-    importerSlug: slug,
-    localRunTargets: localRunTargets.value,
-    catalogRunTargets: catalogRunTargets.value,
-    contributions: runnableContributions.value,
-  });
-});
-
-function linkLoadedAlternative() {
-  const alt = loadedLinkHint.value;
-  if (!alt || !selected.value) return;
-  onLinkExisting({
-    linkId: alt.alreadyLinked ? null : alt.id,
-    unlinkId: selected.value.id,
-    selectId: alt.id,
-  });
 }
 
 function summaryOf(row) {
@@ -479,18 +454,9 @@ watch(
           </p>
           <template v-else-if="selected.table_count === 0">
             <p v-if="canRunImportOnSelected" class="small text-muted mb-3">
-              Not loaded yet. <strong>Select importer…</strong> to choose what fills this dataset:
-              your own files, or a sample package.
+              Not loaded yet. <strong>Select importer…</strong> to drop your export into this dataset.
             </p>
-            <div v-if="loadedLinkHint" class="alert alert-info py-2 small mb-3">
-              <strong>{{ loadedLinkHint.name }}</strong> already has this sample loaded
-              {{ loadedLinkHint.alreadyLinked ? 'on this project' : 'in your team catalog' }}.
-              <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="linkLoadedAlternative">
-                Link it instead
-              </button>
-              — that uses the existing tables. This empty row will be unlinked and archived.
-            </div>
-            <p v-else-if="!canRunImportOnSelected" class="small text-muted mb-3">
+            <p v-else class="small text-muted mb-3">
               Not loaded yet. Adapt a notebook or deploy a CLI from a Contributions example.
               Tables appear here after that.
             </p>

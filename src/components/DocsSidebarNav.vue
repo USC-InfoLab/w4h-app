@@ -45,12 +45,12 @@
                 { 'is-disabled': editMode }
               ]">
                 {{ stripHTML(doc.title) }}
-                <span v-if="doc.toc && doc.toc.length">
+                <span v-if="!flatMenu && doc.toc && doc.toc.length">
                   {{ opendocs.includes(doc.slug) ? '▾' : '▸' }}
                 </span>
               </a>
 
-              <ul class="list-unstyled small mb-3" v-if="opendocs.includes(doc.slug)">
+              <ul class="list-unstyled small mb-3" v-if="!flatMenu && opendocs.includes(doc.slug)">
                 <template v-if="doc.toc?.length">
                   <li v-for="item in doc.toc" :key="item.id"
                     :style="{ marginLeft: 0.5 + (item.level - 2) * 0.5 + 'rem' }">
@@ -104,6 +104,8 @@ const props = defineProps({
   groupedDocs: { type: Object, required: true },
   opendocs: { type: Array, required: true },
   activeSlug: { type: String, default: '' },
+  // Menu / full-screen offcanvas: open the page; TOC is "On this page", not nested here.
+  flatMenu: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(['navigated', 'new-doc', 'toggle-doc']);
@@ -120,12 +122,12 @@ function onNavigate(navigate) {
 
 function onDocClick(doc) {
   if (props.editMode) return;
-  if (doc.toc && doc.toc.length) {
+  if (!props.flatMenu && doc.toc && doc.toc.length) {
     emit('toggle-doc', doc.slug);
-  } else {
-    router.push({ name: 'docs', params: { slug: doc.slug }, hash: '#top' });
-    emit('navigated');
+    return;
   }
+  router.push({ name: 'docs', params: { slug: doc.slug }, hash: '#top' });
+  emit('navigated');
 }
 </script>
 

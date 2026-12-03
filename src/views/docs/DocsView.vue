@@ -1,12 +1,46 @@
 <template>
   <main class="container-fluid p-0 docs-view">
-    <nav v-if="!hideSidebar" class="docs-subnav d-md-none border-bottom" aria-label="Docs navigation">
-      <div class="container-fluid d-flex align-items-center justify-content-between">
-        <button type="button" class="btn btn-link docs-subnav-btn" data-bs-toggle="offcanvas"
-          data-bs-target="#docsMenuOffcanvas" :disabled="editMode">
-          <i class="bi bi-list"></i> Menu
-        </button>
-        <div class="d-flex align-items-center gap-1">
+    <!-- Small screens only: dropdown menus (no mode switcher) -->
+    <nav
+      v-if="showDocsSubnav"
+      ref="subnavEl"
+      class="docs-subnav border-bottom"
+      aria-label="Docs navigation"
+    >
+      <div class="container-fluid d-flex align-items-center gap-2">
+        <div class="dropdown flex-shrink-0">
+          <button
+            id="docsMenuDropdown"
+            type="button"
+            class="btn btn-link docs-subnav-btn"
+            data-bs-toggle="dropdown"
+            data-bs-auto-close="outside"
+            aria-expanded="false"
+            :disabled="editMode"
+          >
+            Documentation Menu
+            <i class="bi bi-chevron-right docs-menu-caret" aria-hidden="true"></i>
+          </button>
+          <div class="dropdown-menu docs-dropdown-panel" aria-labelledby="docsMenuDropdown">
+            <DocsSidebarNav
+              :is-admin-ui="isAdminUI"
+              :edit-mode="editMode"
+              :grouped-docs="groupedDocs"
+              :opendocs="opendocs"
+              :active-slug="route.params?.slug ?? ''"
+              flat-menu
+              @new-doc="onMenuNewDoc"
+              @toggle-doc="toggledoc"
+              @navigated="closeDocsMenus"
+            />
+          </div>
+        </div>
+
+        <div class="docs-subnav-title flex-grow-1 text-truncate text-center px-1" :title="docPageTitle || undefined">
+          {{ subnavTitle }}
+        </div>
+
+        <div class="d-flex align-items-center gap-1 flex-shrink-0">
           <template v-if="showDocAdminActions">
             <button type="button" class="btn btn-sm btn-primary" @click="editMode = true">
               <i class="bi bi-pencil"></i><span class="d-none d-sm-inline ms-1">Edit</span>
@@ -15,26 +49,58 @@
               <span class="d-none d-sm-inline">Delete</span><span class="d-sm-none"><i class="bi bi-trash"></i></span>
             </button>
           </template>
-          <button v-if="selecteddoc?.toc?.length" type="button" class="btn btn-link docs-subnav-btn"
-            data-bs-toggle="offcanvas" data-bs-target="#docsTocOffcanvas" :disabled="editMode">
-            On this page <i class="bi bi-chevron-right"></i>
-          </button>
+          <div v-if="selecteddoc?.toc?.length" class="dropdown">
+            <button
+              id="docsTocDropdown"
+              type="button"
+              class="btn btn-link docs-subnav-btn"
+              data-bs-toggle="dropdown"
+              data-bs-auto-close="outside"
+              aria-expanded="false"
+              :disabled="editMode"
+            >
+              On this page
+              <i class="bi bi-chevron-right docs-menu-caret" aria-hidden="true"></i>
+            </button>
+            <div class="dropdown-menu dropdown-menu-end docs-dropdown-panel docs-dropdown-panel--toc" aria-labelledby="docsTocDropdown">
+              <div class="docs-dropdown-title">On this page</div>
+              <DocsPageToc
+                :toc="selecteddoc.toc"
+                :slug="selecteddoc.slug"
+                :edit-mode="editMode"
+                @navigated="closeDocsMenus"
+              />
+            </div>
+          </div>
         </div>
       </div>
     </nav>
 
-    <div ref="splitRoot" class="docs-split" :class="{ 'docs-split--subnav': !hideSidebar }">
-      <aside v-if="!hideSidebar" ref="leftPane" class="docs-sidebar border-end d-none d-md-block">
+    <div
+      ref="splitRoot"
+      class="docs-split"
+      :class="{ 'docs-split--subnav': showDocsSubnav }"
+    >
+      <aside
+        v-if="showBrowseSidebar"
+        ref="leftPane"
+        class="docs-sidebar border-end"
+      >
         <div class="position-sticky" style="top: 1rem;">
-          <DocsSidebarNav :is-admin-ui="isAdminUI" :edit-mode="editMode" :grouped-docs="groupedDocs"
-            :opendocs="opendocs" :active-slug="route.params?.slug ?? ''" @new-doc="goToNewDoc"
-            @toggle-doc="toggledoc" />
+          <DocsSidebarNav
+            :is-admin-ui="isAdminUI"
+            :edit-mode="editMode"
+            :grouped-docs="groupedDocs"
+            :opendocs="opendocs"
+            :active-slug="route.params?.slug ?? ''"
+            @new-doc="goToNewDoc"
+            @toggle-doc="toggledoc"
+          />
         </div>
       </aside>
 
       <div ref="rightPane" class="docs-content" id="top">
         <template v-if="isAdminUI && isEditing">
-
           <div class="pt-3">
             <Suspense>
               <MdDocEditable :slug="route.params.slug ?? null" :is-new="props.isNewDoc" @saved="onDocSaved"
@@ -49,7 +115,7 @@
           </div>
 
           <div v-else-if="selecteddoc">
-            <div v-if="showDocAdminActions" class="docs-admin-actions d-none d-md-flex">
+            <div v-if="showDocAdminActions && showBrowseSidebar" class="docs-admin-actions d-flex">
               <button class="btn btn-sm btn-primary edit-btn me-2" @click="editMode = true">
                 <i class="bi bi-pencil me-1"></i> Edit
               </button>
@@ -68,7 +134,6 @@
               on {{ formatDocDate(selecteddoc.updated_at) }}
             </div>
           </div>
-
         </template>
 
         <a href="#top" v-show="showBackToTop" class="btn btn-secondary btn-sm back-to-top-fade">↑ Top</a>
@@ -77,31 +142,6 @@
 
     <DocsDeleteDocModal :show="showDeleteModal" :doc="docToDelete" @close="showDeleteModal = false"
       @deleted="handleDeleted" />
-
-    <div v-if="!hideSidebar" class="offcanvas offcanvas-start" id="docsMenuOffcanvas" tabindex="-1"
-      aria-labelledby="docsMenuOffcanvasLabel">
-      <div class="offcanvas-header border-bottom">
-        <h5 class="offcanvas-title" id="docsMenuOffcanvasLabel">Documentation</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
-      </div>
-      <div class="offcanvas-body">
-        <DocsSidebarNav :is-admin-ui="isAdminUI" :edit-mode="editMode" :grouped-docs="groupedDocs"
-          :opendocs="opendocs" :active-slug="route.params?.slug ?? ''" @new-doc="onMobileNewDoc"
-          @toggle-doc="toggledoc" @navigated="closeOffcanvas('docsMenuOffcanvas')" />
-      </div>
-    </div>
-
-    <div v-if="selecteddoc?.toc?.length" class="offcanvas offcanvas-end" id="docsTocOffcanvas" tabindex="-1"
-      aria-labelledby="docsTocOffcanvasLabel">
-      <div class="offcanvas-header border-bottom">
-        <h5 class="offcanvas-title" id="docsTocOffcanvasLabel">On this page</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
-      </div>
-      <div class="offcanvas-body">
-        <DocsPageToc :toc="selecteddoc.toc" :slug="selecteddoc.slug" :edit-mode="editMode"
-          @navigated="closeOffcanvas('docsTocOffcanvas')" />
-      </div>
-    </div>
   </main>
 </template>
 
@@ -112,7 +152,7 @@ import mermaid from 'mermaid';
 import { api, authHeaders } from '@/utils/api';
 import { APP_NAME } from '@/utils/defs';
 
-import { Offcanvas } from 'bootstrap';
+import { Dropdown } from 'bootstrap';
 import DocsDeleteDocModal from '@/components/DocsDeleteDocModal.vue';
 import DocsSearch from '@/components/DocsSearch.vue';
 import DocsSidebarNav from '@/components/DocsSidebarNav.vue';
@@ -121,6 +161,8 @@ import { useDocTypes } from '@/composables/useDocTypes';
 import { useDocsAudience } from '@/composables/useDocsAudience';
 import { stripHTML } from '@/utils/toc';
 import { docsHeadingHashId } from '@/utils/docsHeadingId';
+
+const NARROW_MQ = '(max-width: 767.98px)';
 
 const { fetchDocTypes } = useDocTypes();
 const { showDeveloperDocs, isDeveloperDoc } = useDocsAudience();
@@ -159,10 +201,6 @@ async function onDocSaved(updatedDoc) {
     });
   }
 
-  // 4. Auto-expand sidebar
-  if (updatedDoc.toc?.length && !opendocs.value.includes(updatedDoc.slug)) {
-    opendocs.value.push(updatedDoc.slug);
-  }
 
   // Do not close after save!
   //editMode.value = false;
@@ -229,7 +267,10 @@ function onDocContentClick(event) {
 const splitRoot = ref(null);
 const leftPane = ref(null);
 const rightPane = ref(null);
+const subnavEl = ref(null);
 let splitInstance = null;
+
+const isNarrow = ref(typeof window !== 'undefined' && window.matchMedia(NARROW_MQ).matches);
 
 const isAdminUI = computed(() => canAccessAdminUi(user.value?.role, user.value?.caps));
 const isSearchPage = computed(() => route.params?.slug === 'search');
@@ -237,6 +278,8 @@ const showDocAdminActions = computed(() =>
   isAdminUI.value && selecteddoc.value && !isEditing.value && !isSearchPage.value
 );
 const hideSidebar = computed(() => selecteddoc.value?.show_in_docs === false && selecteddoc.value?.slug !== 'home');
+const showBrowseSidebar = computed(() => !hideSidebar.value && !isNarrow.value);
+const showDocsSubnav = computed(() => !hideSidebar.value && isNarrow.value);
 
 /** Canonical page title from DB / frontmatter — not repeated as body H1. */
 const docPageTitle = computed(() => {
@@ -246,21 +289,126 @@ const docPageTitle = computed(() => {
 const docPageTitleId = computed(() =>
   docPageTitle.value ? docsHeadingHashId(docPageTitle.value) || 'doc-title' : 'doc-title'
 );
+const subnavTitle = computed(() => {
+  if (isSearchPage.value) return 'Search';
+  return docPageTitle.value || 'Help';
+});
 
+function closeDocsMenus() {
+  if (!subnavEl.value) return;
+  subnavEl.value.querySelectorAll('[data-bs-toggle="dropdown"]').forEach((toggle) => {
+    Dropdown.getInstance(toggle)?.hide();
+  });
+}
 
 function goToNewDoc() {
   router.push({ name: 'docNew' });
 }
 
-function onMobileNewDoc() {
-  closeOffcanvas('docsMenuOffcanvas');
+function onMenuNewDoc() {
+  closeDocsMenus();
   goToNewDoc();
 }
 
-function closeOffcanvas(id) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  Offcanvas.getInstance(el)?.hide();
+function initDocsMenus() {
+  if (!subnavEl.value) return;
+  subnavEl.value.querySelectorAll('[data-bs-toggle="dropdown"]').forEach((toggle) => {
+    Dropdown.getOrCreateInstance(toggle, { autoClose: 'outside' });
+  });
+}
+
+function destroySplit() {
+  if (splitInstance && splitInstance.destroy) {
+    try { splitInstance.destroy(); } catch { /* ignore */ }
+    splitInstance = null;
+  }
+  // HMR / breakpoint flips can leave Split.js gutter nodes behind, which then
+  // sit as extra flex children and pinch the read pane.
+  splitRoot.value?.querySelectorAll(':scope > .gutter').forEach((el) => el.remove());
+  if (leftPane.value) leftPane.value.style.width = '';
+  if (rightPane.value) rightPane.value.style.width = '';
+}
+
+function sanitizeSplitSizes(raw) {
+  if (raw == null || raw === '') return [25, 75];
+  let parsed;
+  try {
+    parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  } catch {
+    return [25, 75];
+  }
+  if (!Array.isArray(parsed) || parsed.length !== 2) return [25, 75];
+  const a = Number(parsed[0]);
+  const b = Number(parsed[1]);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return [25, 75];
+  const sum = a + b;
+  if (sum < 90 || sum > 110) return [25, 75];
+  if (Math.abs(sum - 100) < 0.05) return [a, b];
+  return [(a / sum) * 100, (b / sum) * 100];
+}
+
+function initSplitIfNeeded() {
+  const canSplit =
+    !!leftPane.value &&
+    !!rightPane.value &&
+    !hideSidebar.value &&
+    window.innerWidth >= 768;
+
+  // Recreating Split.js resets the right pane's scrollTop and drops hash targets.
+  if (!canSplit) {
+    destroySplit();
+    if (rightPane.value) rightPane.value.style.width = hideSidebar.value ? '100%' : '';
+    if (leftPane.value && window.innerWidth < 768) leftPane.value.style.width = '';
+    return;
+  }
+  if (splitInstance) return;
+
+  // Orphan gutters from HMR / a previous instance that didn't clean up.
+  if (splitRoot.value?.querySelector(':scope > .gutter')) {
+    destroySplit();
+  }
+
+  const sizes = sanitizeSplitSizes(localStorage.getItem('docs.split.sizes'));
+
+  // Patch addEventListener to force passive: true for touch events during split.js init
+  const originalAddEventListener = Element.prototype.addEventListener;
+  Element.prototype.addEventListener = function (type, listener, options) {
+    if (type === 'touchstart' || type === 'touchmove' || type === 'touchend') {
+      if (typeof options === 'object') {
+        options.passive = true;
+      } else {
+        options = { passive: true };
+      }
+    }
+    return originalAddEventListener.call(this, type, listener, options);
+  };
+
+  try {
+    splitInstance = Split([leftPane.value, rightPane.value], {
+      sizes,
+      minSize: [150, 300],
+      gutterSize: 8,
+      cursor: 'col-resize',
+      snapOffset: 0,
+      onDragEnd: (newSizes) => {
+        localStorage.setItem('docs.split.sizes', JSON.stringify(newSizes));
+      }
+    });
+  } finally {
+    Element.prototype.addEventListener = originalAddEventListener;
+  }
+}
+
+function syncNarrowFromViewport() {
+  isNarrow.value = window.matchMedia(NARROW_MQ).matches;
+}
+
+function handleResize() {
+  syncNarrowFromViewport();
+  nextTick(() => {
+    initSplitIfNeeded();
+    if (showDocsSubnav.value) initDocsMenus();
+  });
 }
 
 async function refreshMermaidInPreview() {
@@ -358,98 +506,6 @@ function toggledoc(slug) {
   } else {
     opendocs.value.push(slug);
   }
-}
-
-watch(hideSidebar, () => {
-  nextTick(() => {
-    if (rightPane.value) rightPane.value.style.width = hideSidebar.value ? '100%' : '';
-    initSplitIfNeeded();
-  });
-});
-
-function destroySplit() {
-  if (splitInstance && splitInstance.destroy) {
-    try { splitInstance.destroy(); } catch { /* ignore */ }
-    splitInstance = null;
-  }
-  // HMR / breakpoint flips can leave Split.js gutter nodes behind, which then
-  // sit as extra flex children and pinch the read pane.
-  splitRoot.value?.querySelectorAll(':scope > .gutter').forEach((el) => el.remove());
-  if (leftPane.value) leftPane.value.style.width = '';
-  if (rightPane.value) rightPane.value.style.width = '';
-}
-
-function sanitizeSplitSizes(raw) {
-  if (raw == null || raw === '') return [25, 75];
-  let parsed;
-  try {
-    parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-  } catch {
-    return [25, 75];
-  }
-  if (!Array.isArray(parsed) || parsed.length !== 2) return [25, 75];
-  const a = Number(parsed[0]);
-  const b = Number(parsed[1]);
-  if (!Number.isFinite(a) || !Number.isFinite(b)) return [25, 75];
-  const sum = a + b;
-  if (sum < 90 || sum > 110) return [25, 75];
-  if (Math.abs(sum - 100) < 0.05) return [a, b];
-  return [(a / sum) * 100, (b / sum) * 100];
-}
-
-function initSplitIfNeeded() {
-  const canSplit = !!leftPane.value && !!rightPane.value && !hideSidebar.value && window.innerWidth >= 768;
-
-  // Recreating Split.js resets the right pane's scrollTop and drops hash targets.
-  if (!canSplit) {
-    destroySplit();
-    if (rightPane.value) rightPane.value.style.width = hideSidebar.value ? '100%' : '';
-    if (leftPane.value && window.innerWidth < 768) leftPane.value.style.width = '';
-    return;
-  }
-  if (splitInstance) return;
-
-  // Orphan gutters from HMR / a previous instance that didn't clean up.
-  if (splitRoot.value?.querySelector(':scope > .gutter')) {
-    destroySplit();
-  }
-
-  const sizes = sanitizeSplitSizes(localStorage.getItem('docs.split.sizes'));
-
-  // Patch addEventListener to force passive: true for touch events during split.js init
-  const originalAddEventListener = Element.prototype.addEventListener;
-  Element.prototype.addEventListener = function (type, listener, options) {
-    if (type === 'touchstart' || type === 'touchmove' || type === 'touchend') {
-      // Force passive for touch events to avoid performance warnings
-      if (typeof options === 'object') {
-        options.passive = true;
-      } else {
-        options = { passive: true };
-      }
-    }
-    return originalAddEventListener.call(this, type, listener, options);
-  };
-
-  try {
-    splitInstance = Split([leftPane.value, rightPane.value], {
-      sizes,
-      minSize: [150, 300],
-      gutterSize: 8,
-      cursor: 'col-resize',
-      snapOffset: 0,
-      onDragEnd: (newSizes) => {
-        localStorage.setItem('docs.split.sizes', JSON.stringify(newSizes));
-      }
-    });
-  } finally {
-    // Restore original addEventListener
-    Element.prototype.addEventListener = originalAddEventListener;
-  }
-}
-
-function handleResize() {
-  // re-init split on breakpoint changes
-  initSplitIfNeeded();
 }
 
 let copyButtonsListenerRegistered = false;
@@ -568,12 +624,30 @@ onMounted(async () => {
   document.addEventListener('click', onMdPreviewMediaClick);
   watch(() => route.params.slug, handleSlug);
 
+  syncNarrowFromViewport();
   await handleSlug(route.params.slug);
   await nextTick();
   initSplitIfNeeded();
-  await nextTick();
+  initDocsMenus();
   await scrollToRouteHash();
 });
+
+watch(hideSidebar, () => {
+  nextTick(() => {
+    if (rightPane.value) {
+      rightPane.value.style.width = hideSidebar.value ? '100%' : '';
+    }
+    initSplitIfNeeded();
+  });
+});
+
+watch(
+  () => [showDocsSubnav.value, Boolean(selecteddoc.value?.toc?.length)],
+  async () => {
+    await nextTick();
+    initDocsMenus();
+  }
+);
 
 watch(
   () => [selecteddoc.value?.html, editMode.value, props.isNewDoc],
@@ -644,6 +718,9 @@ onBeforeUnmount(() => {
     document.body.removeEventListener('click', onDocsCopyButtonClick);
     copyButtonsListenerRegistered = false;
   }
+  subnavEl.value?.querySelectorAll('[data-bs-toggle="dropdown"]').forEach((toggle) => {
+    Dropdown.getInstance(toggle)?.dispose();
+  });
   destroySplit();
 });
 </script>
@@ -743,18 +820,6 @@ svg[id^="mermaid-"] {
   position: relative;
 }
 
-/* Stay below navbar account menu (never compete with z-index 9999) */
-.docs-admin-actions {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  padding: 0.5rem 1rem;
-  background: var(--bs-body-bg);
-  border-bottom: 1px solid var(--bs-border-color);
-}
 
 .md-preview img {
   max-height: 350px;
@@ -906,32 +971,6 @@ div .alert {
   background-color: rgba(255, 255, 255, 0.1);
 }
 
-/* Split.js gutter: 8px hit target, visual 1px divider (not a grey slab) */
-.gutter.gutter-horizontal {
-  width: 8px !important;
-  cursor: col-resize;
-  background-color: transparent !important;
-  box-shadow: none;
-  position: relative;
-  z-index: 10;
-}
-
-.gutter.gutter-horizontal::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 1px;
-  transform: translateX(-50%);
-  background-color: var(--bs-border-color, #dee2e6);
-  pointer-events: none;
-}
-
-.gutter.gutter-horizontal:hover::after {
-  background-color: var(--bs-secondary-color, #6c757d);
-}
-
 .md-preview a[target="_blank"]::after {
   content: "\f144"; /* bi-arrow-up-right — geometric ↗, no box */
   font-family: "bootstrap-icons";
@@ -1006,20 +1045,48 @@ div .alert {
   z-index: 1050 !important;
 }
 
-/* Standard sidebar link style — desktop aside only; mobile uses DocsSidebarNav */
+/* Split.js gutter: 8px hit target, visual 1px divider (not a grey slab) */
+.gutter.gutter-horizontal {
+  width: 8px !important;
+  cursor: col-resize;
+  background-color: transparent !important;
+  box-shadow: none;
+  position: relative;
+  z-index: 10;
+}
+
+.gutter.gutter-horizontal::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background-color: var(--bs-border-color, #dee2e6);
+  pointer-events: none;
+}
+
+.gutter.gutter-horizontal:hover::after {
+  background-color: var(--bs-secondary-color, #6c757d);
+}
+
+/* Nav links in Browse sidebar and Documentation Menu dropdown */
 .docs-sidebar .sidebar-link,
-.docs-sidebar .list-unstyled a {
+.docs-sidebar .list-unstyled a,
+.docs-dropdown-panel .sidebar-link,
+.docs-dropdown-panel .list-unstyled a {
   color: var(--bs-link-color);
-  /* Uses the standard Bootstrap link blue */
   text-decoration: none;
   display: block;
   padding: 2px 0;
   transition: color 0.2s;
 }
 
-/* Active state (for all items including Home/Search) */
 .docs-sidebar .active-link,
-.docs-sidebar .list-unstyled a.fw-bold {
+.docs-sidebar .list-unstyled a.fw-bold,
+.docs-dropdown-panel .active-link,
+.docs-dropdown-panel .list-unstyled a.fw-bold {
   color: var(--w4h-active-fg) !important;
   font-weight: 700 !important;
   border-left: 3px solid var(--w4h-gold);
@@ -1027,11 +1094,11 @@ div .alert {
   margin-left: -0.4rem;
 }
 
-/* Hover state */
 .docs-sidebar .sidebar-link:hover,
-.docs-sidebar .list-unstyled a:hover {
+.docs-sidebar .list-unstyled a:hover,
+.docs-dropdown-panel .sidebar-link:hover,
+.docs-dropdown-panel .list-unstyled a:hover {
   color: var(--bs-link-hover-color);
-  /* text-decoration: underline !important; */
 }
 </style>
 
@@ -1074,20 +1141,20 @@ div .alert {
   overflow: hidden;
 }
 
-/* left sidebar */
 .docs-sidebar {
   overflow: auto;
   min-width: 150px;
-  /* hard floor */
   max-width: 600px;
   width: 280px;
-  /* initial fallback */
   padding: 0.5rem 1rem;
   box-sizing: border-box;
   background: var(--bs-body-bg);
 }
 
-/* small-screen: sidebar hidden via d-none d-md-block; nav via fixed subnav */
+.docs-split--subnav {
+  padding-top: var(--docs-subnav-height, 2.5rem);
+}
+
 @media (max-width: 767.98px) {
   .docs-split {
     display: block;
@@ -1095,16 +1162,12 @@ div .alert {
     overflow: visible;
   }
 
-  .docs-split--subnav {
-    padding-top: var(--docs-subnav-height, 2.5rem);
-  }
-
   .docs-content {
     padding: 0;
   }
 }
 
-/* Fixed subnav directly under main navbar (Vue docs pattern) */
+/* Fixed subnav directly under main navbar (Focus + small screens) */
 .docs-subnav {
   --docs-subnav-height: 2.5rem;
   position: fixed;
@@ -1135,18 +1198,57 @@ div .alert {
   pointer-events: none;
 }
 
-/* keep your link styling */
+.docs-subnav-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--bs-body-color);
+  line-height: 1.25;
+  min-width: 0;
+}
+
+.docs-menu-caret {
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+
+.dropdown.show .docs-menu-caret {
+  transform: rotate(90deg);
+}
+
+.docs-dropdown-panel {
+  --bs-dropdown-spacer: 0;
+  --docs-dropdown-width: min(22rem, calc(100vw - 1rem));
+  width: var(--docs-dropdown-width);
+  max-width: var(--docs-dropdown-width);
+  max-height: min(70vh, 32rem);
+  overflow: auto;
+  padding: 0.75rem 1rem;
+  margin-top: 0 !important;
+  background-color: var(--bs-body-bg);
+  z-index: 1030;
+}
+
+.docs-dropdown-panel--toc {
+  --docs-dropdown-width: min(18rem, calc(100vw - 1rem));
+}
+
+.docs-dropdown-title {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bs-secondary-color);
+  margin-bottom: 0.75rem;
+}
+
+.docs-admin-actions {
+  justify-content: flex-end;
+  padding: 0.5rem 1rem 0;
+}
+
 aside a.text-decoration-none {
   text-decoration: none !important;
   cursor: pointer;
-}
-
-.gutter.gutter-horizontal {
-  cursor: col-resize;
-  background-color: transparent;
-  box-shadow: none;
-  position: relative;
-  z-index: 10;
 }
 
 .gutter {
@@ -1183,11 +1285,11 @@ aside a.text-decoration-none {
   padding: 5px !important;
 }
 
-.docs-sidebar a.disabled {
+.docs-sidebar a.disabled,
+.docs-dropdown-panel a.disabled {
   pointer-events: none !important;
   cursor: default !important;
   color: var(--bs-secondary-color) !important;
-  /* optionally dim */
 }
 
 .disabled-link {
@@ -1226,20 +1328,18 @@ aside a.text-decoration-none {
   text-decoration: none !important;
 }
 
-/* Ensure the parent <a> for the main document also reflects this */
-aside a.text-decoration-none.is-disabled {
+aside a.text-decoration-none.is-disabled,
+.docs-dropdown-panel a.text-decoration-none.is-disabled {
   cursor: not-allowed !important;
   opacity: 0.6;
 }
 
-/* Sidebar links when disabled */
-.docs-sidebar a.is-disabled {
+.docs-sidebar a.is-disabled,
+.docs-dropdown-panel a.is-disabled {
   color: #adb5bd !important;
-  /* Muted gray */
   opacity: 0.5 !important;
   cursor: not-allowed !important;
   pointer-events: auto !important;
-  /* Ensure the mouse can actually "see" it to show the cursor */
 }
 
 /* Specifically for the TOC items to ensure they inherit the behavior */

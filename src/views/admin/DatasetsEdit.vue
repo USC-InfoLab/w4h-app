@@ -212,11 +212,19 @@
               <span v-if="deleteBusy" class="spinner-border spinner-border-sm me-2" />
               Delete dataset
             </button>
-            <button v-else type="button" class="btn btn-outline-primary" :disabled="archiveBusy"
-              @click="restoreDataset">
-              <span v-if="archiveBusy" class="spinner-border spinner-border-sm me-2" />
-              Restore dataset
-            </button>
+            <template v-else>
+              <button type="button" class="btn btn-outline-primary" :disabled="archiveBusy"
+                @click="restoreDataset">
+                <span v-if="archiveBusy" class="spinner-border spinner-border-sm me-2" />
+                Restore dataset
+              </button>
+              <!-- Empty archived rows: same catalog-only delete as active empty (API refuses if any tables). -->
+              <button v-if="canDeleteCompletely" type="button" class="btn btn-outline-danger"
+                :disabled="deleteBusy || archiveBusy" @click="deleteDatasetCompletely">
+                <span v-if="deleteBusy" class="spinner-border spinner-border-sm me-2" />
+                Delete catalog row
+              </button>
+            </template>
           </div>
           <div v-if="form.read_only && form.status !== 'archived' && !canChangeTeam" class="form-text mt-2">
             Platform sample datasets can only be archived by Super admin.

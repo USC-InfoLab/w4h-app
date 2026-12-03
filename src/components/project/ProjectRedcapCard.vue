@@ -224,26 +224,33 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="connections.length || canManage" class="card p-3">
-    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">
-      <div>
-        <h5 class="mb-1">REDCap</h5>
-        <p class="small text-muted mb-0">
+  <!-- Styled like a row of the Project datasets list: icon, title with status, one-line description, action. -->
+  <div v-if="connections.length || canManage" class="card">
+    <div class="redcap-row">
+      <i class="bi bi-plug flex-shrink-0 redcap-row__icon" aria-hidden="true"></i>
+      <div class="min-w-0 flex-grow-1">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <span class="fw-semibold">REDCap</span>
+          <span v-if="loading && !connections.length" class="small text-muted">Loading…</span>
+          <span v-else-if="!connections.length" class="badge text-bg-secondary">Not connected</span>
+          <span v-else class="badge text-bg-success">
+            {{ connections.length }} {{ connections.length === 1 ? 'project' : 'projects' }} connected
+          </span>
+        </div>
+        <div class="small text-muted mt-1">
           Bring subjects, enrollment dates, arms and dated instruments from your REDCap project into a dataset,
           next to the wearable data.
-        </p>
+        </div>
       </div>
       <button v-if="canManageRedcap" type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" @click="openConnect">
-        <i class="bi bi-plug me-1" aria-hidden="true"></i>Connect REDCap…
+        Connect REDCap…
       </button>
     </div>
 
-    <div v-if="error" class="alert alert-danger small py-2" role="alert">{{ error }}</div>
-    <div v-if="message" class="alert alert-success small py-2" role="status">{{ message }}</div>
-    <div v-if="loading && !connections.length" class="small text-muted">Loading…</div>
-    <p v-else-if="!connections.length" class="small text-muted mb-0">Not connected.</p>
+    <div v-if="error" class="alert alert-danger small py-2 mx-3" role="alert">{{ error }}</div>
+    <div v-if="message" class="alert alert-success small py-2 mx-3" role="status">{{ message }}</div>
 
-    <ul v-else class="list-group list-group-flush">
+    <ul v-if="connections.length" class="list-group list-group-flush redcap-connections">
       <li v-for="c in connections" :key="c.id" class="list-group-item px-0">
         <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
           <div class="min-w-0">
@@ -411,5 +418,22 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
   gap: 0 1rem;
+}
+
+.redcap-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+}
+
+.redcap-row__icon {
+  margin-top: 0.15rem;
+  color: var(--bs-secondary-color);
+}
+
+/* Connections line up under the title, past the icon. */
+.redcap-connections {
+  padding: 0 1rem 0.5rem 2.75rem;
 }
 </style>

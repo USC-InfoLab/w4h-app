@@ -1,6 +1,6 @@
 <script setup>
 // Project Analytics tab (ADR-032): only the analyses this project added — built-ins first —
-// with + Add analysis (project Admins), producer run status and Open as notebook.
+// with + Add analysis (project Admins), producer run status and notebook export (… menu: Python or R).
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Modal } from 'bootstrap';
 import { api, authHeaders } from '@/utils/api';
@@ -182,20 +182,23 @@ async function removeAnalysis(item) {
   }
 }
 
-async function openAsNotebook(item) {
+// Export one analysis as a notebook that calls the API with the person's own key:
+// Python (.ipynb) or R (R Markdown .Rmd, which RStudio opens as a notebook).
+async function exportNotebook(item, language = 'python') {
   if (!props.selectedDatasetId) return;
   busyKey.value = `nb:${item.key}`;
   actionError.value = '';
   try {
     const res = await api.get(
       `/projects/${encodeURIComponent(props.projectId)}/analyses/${encodeURIComponent(item.key)}/notebook`,
-      { ...authHeaders(), params: { dataset_id: props.selectedDatasetId }, responseType: 'blob' }
+      { ...authHeaders(), params: { dataset_id: props.selectedDatasetId, language }, responseType: 'blob' }
     );
-    const blob = new Blob([res.data], { type: 'application/x-ipynb+json' });
+    const isR = language === 'r';
+    const blob = new Blob([res.data], { type: isR ? 'text/markdown' : 'application/x-ipynb+json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${item.key.replace(/^builtin:/, '').replace(/[^a-z0-9_-]+/gi, '-')}.ipynb`;
+    a.download = `${item.key.replace(/^builtin:/, '').replace(/[^a-z0-9_-]+/gi, '-')}.${isR ? 'Rmd' : 'ipynb'}`;
     a.click();
     URL.revokeObjectURL(url);
   } catch (err) {
@@ -324,7 +327,6 @@ onBeforeUnmount(() => {
       </div>
       <div class="col-md-4 small text-muted">
         <span v-if="selectedDataset?.loaded">{{ selectedDataset.table_count }} table(s)</span>
-        <span v-else>Load tables on the Project datasets tab first.</span>
       </div>
     </div>
 
@@ -334,8 +336,24 @@ onBeforeUnmount(() => {
       <button type="button" class="btn btn-link btn-sm p-0 align-baseline ms-1" @click="loadAnalyses">Retry</button>
     </div>
 
+    <!-- No data, no analytics: one message instead of a column of cards that cannot run. -->
     <div
-      v-if="!analysesLoading && !analysesError && analyses.items.length === 0"
+      v-if="selectedDataset && !selectedDataset.loaded"
+      class="text-center border rounded p-4 mb-3"
+    >
+      <i class="bi bi-database fs-3 text-muted" aria-hidden="true"></i>
+      <p class="mb-1 mt-2"><strong>{{ selectedDataset.name }}</strong> has no data yet.</p>
+      <p class="small text-muted mb-2">The analyses appear here once it is loaded.</p>
+      <button type="button" class="btn btn-sm btn-primary" @click="emit('go-datasets')">
+        Load data on Project datasets
+      </button>
+      <p v-if="analyses.items.length" class="small text-muted mb-0 mt-3">
+        Ready to run then: {{ analyses.items.map((i) => i.title).join(', ') }}.
+      </p>
+    </div>
+
+    <div
+      v-else-if="!analysesLoading && !analysesError && analyses.items.length === 0"
       class="text-center border rounded p-4 mb-3"
     >
       <i class="bi bi-graph-up fs-3 text-muted" aria-hidden="true"></i>
@@ -347,24 +365,17 @@ onBeforeUnmount(() => {
     </div>
 
     <section
-      v-for="item in analyses.items"
+      v-for="item in (selectedDataset?.loaded ? analyses.items : [])"
       :key="item.key"
       class="analysis-block mb-3"
       :aria-label="item.title"
     >
-      <!-- Toolbar shared by every analysis: notebook export and (Admins) remove. -->
+      <!-- Toolbar shared by every analysis: notebook export for everyone, remove for Admins. -->
       <div class="d-flex align-items-center justify-content-end gap-1 mb-1 analysis-toolbar">
-        <button
-          type="button"
-          class="btn btn-sm btn-link text-decoration-none"
-          :disabled="!selectedDatasetId || busyKey === `nb:${item.key}`"
-          :title="`Download ${item.title} as a Python notebook that uses your own API key`"
-          @click="openAsNotebook(item)"
-        >
-          <span v-if="busyKey === `nb:${item.key}`" class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-          <i v-else class="bi bi-journal-code me-1" aria-hidden="true"></i>Open as notebook
-        </button>
-        <div v-if="canManageAnalyses" class="dropdown">
+        <span v-if="busyKey === `nb:${item.key}`" class="small text-muted">
+          <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Preparing notebook…
+        </span>
+        <div class="dropdown">
           <button
             type="button"
             class="btn btn-sm btn-link text-muted"
@@ -375,12 +386,36 @@ onBeforeUnmount(() => {
             <i class="bi bi-three-dots" aria-hidden="true"></i>
           </button>
           <ul class="dropdown-menu dropdown-menu-end">
+            <li><h6 class="dropdown-header">Export, using your own API key</h6></li>
+            <li>
+              <button
+                type="button"
+                class="dropdown-item"
+                :disabled="!selectedDatasetId || busyKey === `nb:${item.key}`"
+                @click="exportNotebook(item, 'python')"
+              >
+                <i class="bi bi-filetype-py me-2" aria-hidden="true"></i>Python notebook (.ipynb)
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                class="dropdown-item"
+                :disabled="!selectedDatasetId || busyKey === `nb:${item.key}`"
+                @click="exportNotebook(item, 'r')"
+              >
+                <i class="bi bi-file-earmark-code me-2" aria-hidden="true"></i>R notebook (.Rmd)
+              </button>
+            </li>
+            <template v-if="(item.type === 'contribution' && item.slug) || canManageAnalyses">
+              <li><hr class="dropdown-divider" /></li>
+            </template>
             <li v-if="item.type === 'contribution' && item.slug">
               <router-link class="dropdown-item" :to="{ name: 'contributionDetail', params: { slug: item.slug } }">
                 Details in catalog
               </router-link>
             </li>
-            <li>
+            <li v-if="canManageAnalyses">
               <button type="button" class="dropdown-item text-danger" :disabled="busyKey === item.key" @click="removeAnalysis(item)">
                 Remove from project
               </button>
@@ -462,7 +497,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <div v-else-if="item.readiness?.state === 'notebook'" class="small text-muted mt-2">
-              Runs outside the app: open it as a notebook, or use its CLI.
+              Runs outside the app: export it as a notebook (… menu), or use its CLI.
             </div>
           </div>
 

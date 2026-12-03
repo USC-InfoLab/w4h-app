@@ -105,12 +105,16 @@ const listingArchived = computed(
 const onProjectWorkspace = computed(
   () => route.name === 'adminProjectsEdit' || route.name === 'projectWorkspace'
 );
-// Catalog pages (Datasets, Contributions, Help, Audit, Home, …) are not a project.
-// Keep the last project in storage so returning still works — do not show it as
-// the current place.
-const detachedContext = computed(
-  () => creatingProject.value || listingArchived.value || !onProjectWorkspace.value
-);
+// Help is a side trip from a project — keep showing the selected project. Other
+// catalog pages (Datasets, Contributions, …) stay detached: storage still holds
+// the last project so returning works, but the trigger says "Select a project…".
+const onHelp = computed(() => route.name === 'docs' || route.name === 'docNew');
+const detachedContext = computed(() => {
+  if (creatingProject.value || listingArchived.value) return true;
+  if (onProjectWorkspace.value) return false;
+  if (onHelp.value && activeProjectId.value) return false;
+  return true;
+});
 const activeProjectIsArchived = computed(() => activeProject.value?.status === 'archived');
 const showProjectPrefix = computed(
   () => !detachedContext.value && !activeProjectIsArchived.value
@@ -121,7 +125,8 @@ const showArchivedBadge = computed(
 const triggerLabel = computed(() => {
   if (creatingProject.value) return 'Add project';
   if (listingArchived.value) return 'Archived projects';
-  if (!onProjectWorkspace.value) return 'Select a project…';
+  // Help keeps the selected project (detachedContext false); do not blank the label.
+  if (detachedContext.value) return 'Select a project…';
   return activeProjectName.value || 'Select a project…';
 });
 
@@ -145,7 +150,7 @@ const showSwitcher = computed(
 const triggerAria = computed(() => {
   if (creatingProject.value) return 'Add project';
   if (listingArchived.value) return 'Archived projects';
-  if (!onProjectWorkspace.value || !activeProjectName.value) return 'Select a project…';
+  if (detachedContext.value || !activeProjectName.value) return 'Select a project…';
   const archived = activeProjectIsArchived.value ? ', archived' : '';
   const role = activeProjectRoleLabel.value ? ` (${activeProjectRoleLabel.value})` : '';
   return `Active project: ${activeProjectName.value}${archived}${role}`;

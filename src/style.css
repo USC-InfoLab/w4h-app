@@ -429,22 +429,7 @@ main.project-workspace {
   overflow: hidden;
 }
 
-.project-hub-subnav {
-  --project-hub-subnav-height: 2.5rem;
-  flex: 0 0 auto;
-  height: var(--project-hub-subnav-height);
-  background: var(--bs-body-bg);
-}
-
-.project-hub-subnav-btn {
-  color: var(--bs-body-color);
-  text-decoration: none;
-  padding: 0.25rem 0.5rem;
-  font-size: 0.875rem;
-  line-height: 1.5;
-}
-
-.project-hub-shell--subnav {
+.project-hub-shell {
   min-height: 0;
 }
 
@@ -457,10 +442,6 @@ main.project-workspace {
 
   .project-workspace .project-hub {
     overflow: visible;
-  }
-
-  .project-hub-shell--subnav {
-    padding-top: 0;
   }
 }
 

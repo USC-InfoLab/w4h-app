@@ -343,7 +343,7 @@
 
         <label for="inputEmail" class="form-label">Email</label>
         <input id="inputEmail" name="username" type="email" class="form-control mb-3" placeholder="you@usc.edu" required
-          autofocus v-model="email" autocomplete="username" @input="resetMessage" @change="syncLoginFromDom"
+          autofocus v-model="email" autocomplete="username" @input="onEmailInput" @change="syncLoginFromDom"
           @animationstart="onLoginAutofill" />
 
         <label for="inputPassword" class="form-label">Password</label>
@@ -894,15 +894,19 @@ const resetMessage = () => {
   message.value = '';
 };
 
+const sameEmail = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
 function initialLoginFields() {
-  // Dev only: prefill from .env.development.local (not loaded by production builds).
-  if (import.meta.env.DEV && import.meta.env.VITE_DEV_LOGIN_EMAIL) {
-    return {
-      email: String(import.meta.env.VITE_DEV_LOGIN_EMAIL).trim(),
-      password: String(import.meta.env.VITE_DEV_LOGIN_PASSWORD || ''),
-    };
-  }
   const lastEmail = readLastLoginEmail();
+  // Dev only: prefill from .env.development.local (not loaded by production builds).
+  // The last account signed in on this browser wins, so the dev account does not
+  // replace whoever logged in last.
+  if (import.meta.env.DEV && import.meta.env.VITE_DEV_LOGIN_EMAIL) {
+    const devEmail = String(import.meta.env.VITE_DEV_LOGIN_EMAIL).trim();
+    if (!lastEmail || sameEmail(lastEmail, devEmail)) {
+      return { email: devEmail, password: String(import.meta.env.VITE_DEV_LOGIN_PASSWORD || '') };
+    }
+  }
   return { email: lastEmail, password: '' };
 }
 
@@ -910,6 +914,10 @@ const seeded = initialLoginFields();
 const email = ref(seeded.email);
 const password = ref(seeded.password);
 const message = ref('');
+// Email the current password was filled for (dev env, saved credential, browser autofill).
+// '' means the user typed the password. A filled password is cleared when the email changes,
+// so one account's password is never submitted with another account's email.
+let passwordFilledFor = seeded.password ? seeded.email : '';
 
 function syncLoginFromDom() {
   const userEl = document.getElementById('inputEmail');
@@ -918,29 +926,49 @@ function syncLoginFromDom() {
   if (passEl?.value) password.value = passEl.value;
 }
 
+function onEmailInput() {
+  resetMessage();
+  if (passwordFilledFor && !sameEmail(email.value, passwordFilledFor)) {
+    password.value = '';
+    passwordFilledFor = '';
+  }
+}
+
 function onPasswordInput(event) {
   resetMessage();
   password.value = event?.target?.value ?? '';
+  passwordFilledFor = '';
 }
 
 function onLoginAutofill(event) {
   const name = String(event.animationName || '');
   if (!name.includes('w4h-onAutoFillStart')) return;
-  syncLoginFromDom();
-  nextTick(syncLoginFromDom);
+  const markFilled = () => {
+    syncLoginFromDom();
+    if (password.value) passwordFilledFor = email.value;
+  };
+  markFilled();
+  nextTick(markFilled);
 }
 
 async function hydrateLoginFields() {
   syncLoginFromDom();
   if (!password.value) {
+    // Use a saved credential only as a matching email + password pair.
     const saved = await getLoginCredential();
-    if (saved?.email && !email.value) email.value = saved.email;
-    if (saved?.password) password.value = saved.password;
+    if (saved?.password && (!email.value || sameEmail(saved.email, email.value))) {
+      if (!email.value) email.value = saved.email;
+      password.value = saved.password;
+      passwordFilledFor = email.value;
+    }
   }
-  if (!email.value || !password.value) {
+  if (!email.value) email.value = initialLoginFields().email;
+  if (!password.value) {
     const again = initialLoginFields();
-    if (!email.value) email.value = again.email;
-    if (!password.value) password.value = again.password;
+    if (again.password && sameEmail(again.email, email.value)) {
+      password.value = again.password;
+      passwordFilledFor = email.value;
+    }
   }
   syncLoginFromDom();
 }

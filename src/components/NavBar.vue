@@ -27,14 +27,37 @@
         <span class="navbar-toggler-icon"></span>
       </button>
 
-      <div class="collapse navbar-collapse" id="navbarCollapse">
-        <ul class="navbar-nav">
+      <div ref="collapseEl" class="collapse navbar-collapse" id="navbarCollapse">
+        <!-- Inside a project the bar shows that project's sections; icons only when they don't all fit. -->
+        <ul
+          v-if="effectiveProjectNav"
+          ref="tabsEl"
+          class="navbar-nav project-tabs"
+          :class="{ 'nav-icons-only': compactTabs }"
+          aria-label="Project sections"
+        >
+          <li v-for="item in effectiveProjectNav.items" :key="item.id" class="nav-item">
+            <RouterLink
+              :to="projectTabTo(item.id)"
+              class="nav-link nav-link-compact"
+              :class="{ active: effectiveProjectNav.section === item.id }"
+              :aria-label="item.label"
+              :aria-current="effectiveProjectNav.section === item.id ? 'page' : undefined"
+              v-tooltip.bottom="compactTabs ? item.label : ''"
+            >
+              <i :class="item.icon" aria-hidden="true"></i>
+              <span class="nav-link-label" :data-text="item.label">{{ item.label }}</span>
+            </RouterLink>
+          </li>
+        </ul>
+        <ul v-else ref="tabsEl" class="navbar-nav project-tabs" :class="{ 'nav-icons-only': compactTabs }">
           <li v-for="item in visibleNavItems" :key="item.key" class="nav-item">
             <RouterLink
               :to="item.to"
               class="nav-link nav-link-compact"
               :class="{ active: item.active }"
               :aria-label="item.label"
+              v-tooltip.bottom="compactTabs ? item.label : ''"
             >
               <i :class="item.icon" aria-hidden="true"></i>
               <span class="nav-link-label" :data-text="item.label">{{ item.label }}</span>
@@ -42,7 +65,17 @@
           </li>
         </ul>
 
-        <div class="nav-trailing ms-md-auto mt-2 mt-md-0 d-flex align-items-center gap-1">
+        <div ref="trailingEl" class="nav-trailing ms-md-auto mt-2 mt-md-0 d-flex align-items-center gap-1">
+          <RouterLink
+            v-if="effectiveProjectNav"
+            :to="{ name: 'docs', params: { slug: 'home' } }"
+            class="nav-chat-btn"
+            :class="{ 'nav-chat-btn--open': isHelpActive }"
+            v-tooltip.bottom="'Help'"
+            aria-label="Help"
+          >
+            <i class="bi bi-question-circle" aria-hidden="true"></i>
+          </RouterLink>
           <button
             type="button"
             class="nav-chat-btn"
@@ -72,7 +105,7 @@
           </a>
           <ul class="dropdown-menu dropdown-menu-end account-menu" aria-labelledby="menuDropdown">
             <li>
-              <RouterLink class="dropdown-item user-account-link" :to="{ name: 'userProfileEdit' }">
+              <div class="dropdown-item-text user-account-link">
                 <div class="small text-secondary">Signed in as</div>
                 <div v-if="displayName" class="fw-semibold">{{ displayName }}</div>
                 <div
@@ -82,6 +115,18 @@
                 >
                   {{ user.email }}
                 </div>
+              </div>
+            </li>
+            <li><hr class="dropdown-divider" /></li>
+            <li>
+              <RouterLink class="dropdown-item" :to="{ name: 'userProfileEdit' }">
+                <i class="bi bi-person-gear me-2" aria-hidden="true"></i>Profile settings
+              </RouterLink>
+            </li>
+            <li v-if="isScopedTeamAdmin(user)">
+              <!-- Team admins' usage export (Super admin has /admin/usage in the Platform Admin bar). -->
+              <RouterLink class="dropdown-item" :to="{ name: 'userProfileEdit', hash: '#profile-usage' }">
+                <i class="bi bi-graph-up me-2" aria-hidden="true"></i>Usage export
               </RouterLink>
             </li>
             <li><hr class="dropdown-divider" /></li>
@@ -113,7 +158,7 @@
 </template>
 
 <script setup>
-import { onMounted, computed, watch, nextTick, ref } from 'vue';
+import { onMounted, onBeforeUnmount, computed, watch, nextTick, ref } from 'vue';
 import { Dropdown } from 'bootstrap';
 import { useRouter, useRoute } from 'vue-router';
 import { useUserStore } from '../stores/user';
@@ -126,6 +171,7 @@ import { clearUsageSessionFlags } from '@/utils/clientUsage';
 import { isScopedTeamAdmin } from '@/utils/roles';
 import { useTeamContext } from '@/composables/useTeamContext';
 import { useChatStore } from '@/stores/chat';
+import { useProjectNav } from '@/composables/useProjectNav';
 
 const chatStore = useChatStore();
 
@@ -137,6 +183,8 @@ const { user } = storeToRefs(userStore);
 const uiStore = useUIStore();
 const {
   isActiveProjectAdmin,
+  activeProjectId,
+  activeProject,
 } = useTeamContext();
 
 const navEl = ref(null);
@@ -144,7 +192,6 @@ const showAbout = ref(false);
 const showReportIssue = ref(false);
 
 const navbarColorClass = computed(() => (uiStore.darkMode ? 'w4h-dark-nav' : 'w4h-nav'));
-const showAdminNav = computed(() => isActiveProjectAdmin.value);
 
 const displayName = computed(() => {
   const name = String(user.value?.name || '').trim();
@@ -163,7 +210,6 @@ const isDatasetsActive = computed(() =>
   route.name === 'adminDatasetsEdit' ||
   route.name === 'adminDatasetsShares'
 );
-const isAuditActive = computed(() => route.name === 'adminAuditLog');
 
 const navItems = computed(() => [
   {
@@ -173,23 +219,6 @@ const navItems = computed(() => [
     to: { name: 'adminDatasets' },
     active: isDatasetsActive.value,
     show: true,
-  },
-  {
-    key: 'audit',
-    label: 'Audit',
-    icon: 'bi bi-journal-text',
-    to: { name: 'adminAuditLog' },
-    active: isAuditActive.value,
-    show: showAdminNav.value,
-  },
-  {
-    // Admins' Usage export lives on Profile; Super admin has /admin/usage in the Platform Admin bar.
-    key: 'usage',
-    label: 'Usage',
-    icon: 'bi bi-graph-up',
-    to: { name: 'userProfileEdit', hash: '#profile-usage' },
-    active: route.name === 'userProfileEdit' && route.hash === '#profile-usage',
-    show: isScopedTeamAdmin(user.value),
   },
   {
     key: 'contributions',
@@ -210,6 +239,64 @@ const navItems = computed(() => [
 ]);
 
 const visibleNavItems = computed(() => navItems.value.filter((item) => item.show));
+
+const { projectNav, lastProjectNav } = useProjectNav();
+// On Help, keep the project section tabs (no section active — Help icon is).
+const effectiveProjectNav = computed(() => {
+  if (projectNav.value) return projectNav.value;
+  if (isHelpActive.value && activeProjectId.value && lastProjectNav.value) {
+    return { items: lastProjectNav.value.items, section: null };
+  }
+  return null;
+});
+const collapseEl = ref(null);
+const tabsEl = ref(null);
+const trailingEl = ref(null);
+const compactTabs = ref(false);
+// Width the tabs need with labels, measured while they are shown.
+let fullTabsWidth = 0;
+let resizeObserver = null;
+
+function projectTabTo(id) {
+  // From Help, section tabs return to the selected project workspace.
+  if (isHelpActive.value) {
+    const projectRef = activeProject.value?.slug || activeProjectId.value;
+    if (!projectRef) return { name: 'docs', params: { slug: 'home' } };
+    return {
+      name: 'adminProjectsEdit',
+      params: { id: projectRef },
+      query: id === 'home' ? {} : { tab: id },
+    };
+  }
+  return { name: route.name, params: route.params, query: id === 'home' ? {} : { tab: id } };
+}
+
+function fitProjectTabs() {
+  const collapse = collapseEl.value;
+  const tabs = tabsEl.value;
+  // Below md the bar collapses into a vertical menu, where labels always fit.
+  if (!collapse || !tabs || window.innerWidth < 768) {
+    compactTabs.value = false;
+    return;
+  }
+  const available = collapse.clientWidth - (trailingEl.value?.offsetWidth || 0) - 16;
+  if (!compactTabs.value) {
+    fullTabsWidth = tabs.scrollWidth;
+    if (fullTabsWidth > available) compactTabs.value = true;
+  } else if (available >= fullTabsWidth) {
+    compactTabs.value = false;
+  }
+}
+
+// Different links (entering or leaving a project, Audit/Settings appearing): measure again with labels.
+watch(
+  () => (effectiveProjectNav.value ? effectiveProjectNav.value.items : visibleNavItems.value).map((i) => i.label).join('|'),
+  () => {
+    compactTabs.value = false;
+    fullTabsWidth = 0;
+    nextTick(fitProjectTabs);
+  }
+);
 
 watch(isActiveProjectAdmin, (admin) => {
   if (admin) return;
@@ -232,6 +319,11 @@ watch(isActiveProjectAdmin, (admin) => {
 });
 
 onMounted(() => {
+  if (typeof ResizeObserver !== 'undefined' && collapseEl.value) {
+    resizeObserver = new ResizeObserver(() => fitProjectTabs());
+    resizeObserver.observe(collapseEl.value);
+  }
+  window.addEventListener('resize', fitProjectTabs);
   nextTick(() => {
     const accountToggle = navEl.value?.querySelector('#menuDropdown');
     if (accountToggle) {
@@ -242,6 +334,11 @@ onMounted(() => {
       });
     }
   });
+});
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
+  window.removeEventListener('resize', fitProjectTabs);
 });
 
 function onSignOutClick() {
@@ -358,6 +455,33 @@ function onSignOutClick() {
   font-size: 1.15rem;
   line-height: 1;
   cursor: pointer;
+}
+
+.project-tabs {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.project-tabs .nav-link {
+  border-bottom: 2px solid transparent;
+}
+
+.project-tabs .nav-link.active {
+  border-bottom-color: #ffffff;
+}
+
+.nav-icons-only .nav-link-label {
+  display: none;
+}
+
+.nav-icons-only .nav-link {
+  padding-left: 0.6rem;
+  padding-right: 0.6rem;
+}
+
+a.nav-chat-btn {
+  color: #ffffff !important;
+  text-decoration: none;
 }
 
 .nav-chat-btn--open,
