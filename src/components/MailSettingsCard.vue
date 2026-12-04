@@ -20,7 +20,7 @@ function say(text, success = true) {
   message.value = text;
   ok.value = success;
 }
-const errorText = (err, fallback) => [err.response?.data?.error || fallback, err.response?.data?.details]
+const errorText = (err, fallback) => [err.response?.data?.error || err.message || fallback, err.response?.data?.details]
   .filter(Boolean).join(': ');
 
 function useGmail() {
@@ -105,7 +105,7 @@ onMounted(load);
     <button type="button" class="btn btn-link btn-sm px-0 mt-2" @click="showOwnServer = true">
       Use your own mail server instead
     </button>
-    <div v-if="message" class="small mt-2" :class="ok ? 'text-success' : 'text-danger'" role="status">{{ message }}</div>
+    <div v-if="message" class="alert small mt-2 mb-0 py-2" :class="ok ? 'alert-success' : 'alert-danger'" role="status">{{ message }}</div>
   </div>
   <form v-else @submit.prevent="save">
     <div v-if="via === 'smtp' && relayAvailable" class="alert alert-light border small d-flex flex-wrap align-items-center justify-content-between gap-2">
@@ -160,6 +160,6 @@ onMounted(load);
         {{ busy === 'test' ? 'Sending…' : 'Send test' }}
       </button>
     </div>
-    <div v-if="message" class="small mt-2" :class="ok ? 'text-success' : 'text-danger'" role="status">{{ message }}</div>
+    <div v-if="message" class="alert small mt-2 mb-0 py-2" :class="ok ? 'alert-success' : 'alert-danger'" role="status">{{ message }}</div>
   </form>
 </template>
