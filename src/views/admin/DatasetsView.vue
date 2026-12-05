@@ -1,83 +1,48 @@
 <template>
   <main role="main" class="container-fluid">
-    <div class="row align-items-center mb-2">
-      <div class="col">
-        <h5 class="mb-0">
-          <i class="bi bi-database me-1"></i>
-          Datasets
-        </h5>
-      </div>
-      <div v-if="isActiveProjectAdmin" class="col-auto ms-auto">
-        <button class="btn btn-sm btn-primary my-2" @click="$router.push({ name: 'adminDatasetsAdd' })">
-          <i class="bi bi-plus"></i> Add Dataset
-        </button>
-      </div>
-    </div>
-
-    <div class="row align-items-center g-2 mb-3">
-      <div class="col-auto">
-        <div class="btn-group" role="group" aria-label="Dataset filter">
-      <button
-        type="button"
-        class="btn btn-sm"
-        :class="filter === 'all' ? 'btn-primary' : 'btn-outline-primary'"
-        @click="filter = 'all'"
-      >
-        All
-      </button>
-      <button
-        type="button"
-        class="btn btn-sm"
-        :class="filter === 'mine' ? 'btn-primary' : 'btn-outline-primary'"
-        @click="filter = 'mine'"
-      >
-        Mine
-      </button>
-      <button
-        type="button"
-        class="btn btn-sm"
-        :class="filter === 'others' ? 'btn-primary' : 'btn-outline-primary'"
-        @click="filter = 'others'"
-      >
-        Others
-      </button>
-      <button
-        type="button"
-        class="btn btn-sm"
-        :class="filter === 'shared' ? 'btn-primary' : 'btn-outline-primary'"
-        @click="filter = 'shared'"
-      >
-        Shared
-      </button>
-        </div>
-      </div>
-      <div class="col-auto ms-md-auto">
-        <label class="visually-hidden" for="dataset-status-filter">Lifecycle</label>
+    <div class="d-flex align-items-center justify-content-between gap-3 mb-3">
+      <h5 class="mb-0">Datasets</h5>
+      <div class="d-flex align-items-center gap-2">
+        <label class="visually-hidden" for="dataset-owner-filter">Owner</label>
+        <select
+          id="dataset-owner-filter"
+          class="form-select form-select-sm"
+          style="width: auto;"
+          v-model="filter"
+        >
+          <option value="all">All owners</option>
+          <option value="mine">Mine</option>
+          <option value="others">Others</option>
+          <option value="shared">Shared</option>
+        </select>
+        <label class="visually-hidden" for="dataset-status-filter">Status</label>
         <select
           id="dataset-status-filter"
           class="form-select form-select-sm"
+          style="width: auto;"
           :value="statusFilter"
           @change="onStatusFilterChange"
         >
+          <option value="all">All</option>
           <option value="active">Active</option>
           <option value="archived">Archived</option>
-          <option value="all">All statuses</option>
         </select>
+        <router-link
+          v-if="canAddDataset"
+          class="btn btn-sm btn-outline-secondary"
+          :to="{ name: 'adminDatasetsShares' }"
+        >
+          Shares
+        </router-link>
+        <button
+          v-if="canAddDataset"
+          class="btn btn-sm btn-primary"
+          @click="$router.push({ name: 'adminDatasetsAdd' })"
+        >
+          <i class="bi bi-plus"></i> Add dataset
+        </button>
       </div>
     </div>
-    <p class="small text-muted mb-3">
-      Catalog of datasets you may discover or already use.
-      <strong>Others</strong> is name, description, and owning team only — a share is still required to link or query.
-      Linking happens on a project, not here.
-      <template v-if="filter === 'all'"> Yours, inbound shares, and discoverable datasets from other teams.</template>
-      <template v-else-if="filter === 'mine'">Datasets your team owns. Set Discoverable or share from Edit.</template>
-      <template v-else-if="filter === 'others'">
-        Discoverable datasets from other teams. Contact the owner to request a share.
-      </template>
-      <template v-else>
-        Datasets explicitly shared with your team (linkable from a project).
-      </template>
-    </p>
 
     <div v-if="errorMessage" class="alert alert-danger">
       {{ errorMessage }}
@@ -148,7 +113,7 @@
         <template v-else>No datasets shared with your team.</template>
       </p>
       <button
-        v-if="(filter === 'all' || filter === 'mine') && isActiveProjectAdmin"
+        v-if="(filter === 'all' || filter === 'mine') && canAddDataset"
         class="btn btn-primary btn-sm"
         @click="$router.push({ name: 'adminDatasetsAdd' })"
       >
@@ -162,10 +127,16 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, authHeaders } from '@/utils/api';
+import { useUserStore } from '@/stores/user';
+import { canManageTeam } from '@/utils/roles';
 import { useTeamContext } from '@/composables/useTeamContext';
 
 const router = useRouter();
+const userStore = useUserStore();
 const { isActiveProjectAdmin } = useTeamContext();
+const canAddDataset = computed(() =>
+  canManageTeam(userStore.user?.role, userStore.user?.caps)
+);
 const datasets = ref([]);
 const loading = ref(true);
 const errorMessage = ref('');

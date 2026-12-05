@@ -2,8 +2,8 @@
   <main class="d-flex flex-column main-content container-fluid">
     <WelcomeNextSteps
       v-if="showSetupGuide"
-      title="Welcome — Super admin"
-      subtitle="Bootstrap platform access only. Admins set up trials in the app shell."
+      title="Get started"
+      subtitle="Set up mail and approve access requests. Trial setup happens in the app shell, not here."
       :cards="setupCards"
       dismissable
       @dismiss="dismissSetupGuide"
@@ -154,20 +154,20 @@ import WelcomeNextSteps from '@/components/home/WelcomeNextSteps.vue';
 
 const setupCards = [
   {
-    title: '1. SMTP',
-    text: 'Invitations and login codes need outbound mail.',
+    title: 'Outbound mail',
+    text: 'Invitations and login codes need SMTP configured.',
     to: { name: 'adminSettings' },
     label: 'Open Settings',
   },
   {
-    title: '2. Approve PIs',
-    text: 'PIs ask for access from the login screen. You approve who may join; they create and define their own teams.',
+    title: 'Approve access requests',
+    text: 'People ask from the login screen. You approve who may join; they create their own labs.',
     to: { name: 'adminAccessRequests' },
     label: 'Open Access',
   },
   {
-    title: '3. Checklist',
-    text: 'Refresh Help, optional Claude key, HIPAA before real PHI.',
+    title: 'Platform checklist',
+    text: 'Refresh Help, optional chat key, and HIPAA before real PHI.',
     to: { name: 'docs', params: { slug: 'welcome-super-admin' } },
     label: 'Open guide',
   },
@@ -244,7 +244,7 @@ const attentionItems = computed(() => {
       linkLabel: 'Open teams',
     },
     {
-      label: 'Projects without docs',
+      label: 'Projects not documented',
       value: a.projects_without_docs ?? 0,
       raise: (a.projects_without_docs ?? 0) > 0,
       to: { name: 'adminProjects' },

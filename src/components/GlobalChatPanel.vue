@@ -27,7 +27,7 @@
               @click="chatStore.selectConversation(tab.id)"
               @keydown.enter.prevent="chatStore.selectConversation(tab.id)"
             >
-              <i class="bi bi-chat global-chat-tab-icon" aria-hidden="true"></i>
+              <i class="bi bi-chat-square global-chat-tab-icon" aria-hidden="true"></i>
               <span class="global-chat-tab-label text-truncate">{{ tab.title }}</span>
               <span
                 class="global-chat-tab-close"

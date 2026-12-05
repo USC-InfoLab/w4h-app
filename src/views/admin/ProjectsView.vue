@@ -1,29 +1,29 @@
 <template>
   <main role="main" class="container-fluid text-start">
-    <div v-if="showCatalog" class="d-flex align-items-center justify-content-between gap-3 mb-2">
-      <h5 class="mb-0">
-        <i class="bi bi-beaker me-1"></i>
-        {{ listingArchived ? 'Archived projects' : 'Projects' }}
-      </h5>
-      <button
-        v-if="canCreateProject && !listingArchived"
-        class="btn btn-sm btn-primary text-nowrap"
-        @click="$router.push({ name: 'adminProjectsAdd' })"
-      >
-        <i class="bi bi-plus"></i> Add project
-      </button>
+    <div v-if="showCatalog" class="d-flex align-items-center justify-content-between gap-3 mb-3">
+      <h5 class="mb-0">Projects</h5>
+      <div class="d-flex align-items-center gap-2">
+        <label class="visually-hidden" for="project-status-filter">Filter</label>
+        <select
+          id="project-status-filter"
+          class="form-select form-select-sm"
+          style="width: auto;"
+          :value="statusFilter"
+          @change="onStatusFilterChange"
+        >
+          <option value="all">All</option>
+          <option value="active">Active</option>
+          <option value="archived">Archived</option>
+        </select>
+        <button
+          v-if="canCreateProject"
+          class="btn btn-sm btn-primary"
+          @click="$router.push({ name: 'adminProjectsAdd' })"
+        >
+          <i class="bi bi-plus"></i> Add project
+        </button>
+      </div>
     </div>
-    <p v-if="showCatalog" class="small text-muted mb-3">
-      <template v-if="listingArchived">
-        Hidden from the project menu. Nothing is deleted. Open one, then Restore in Settings to put it back.
-      </template>
-      <template v-else-if="isActiveProjectAdmin">
-        Your projects.
-      </template>
-      <template v-else>
-        Projects you belong to. Open one to work in it.
-      </template>
-    </p>
 
     <div v-if="errorMessage" class="alert alert-danger">
       {{ errorMessage }}
@@ -38,29 +38,21 @@
       <li
         v-for="project in visibleProjects"
         :key="project.id"
-        class="list-group-item d-flex justify-content-between align-items-center gap-2"
+        class="list-group-item d-flex justify-content-between align-items-center gap-3"
       >
-        <div class="min-w-0 flex-grow-1">
-          <div class="fw-semibold">
+        <div class="min-w-0">
+          <div class="fw-semibold text-truncate">
             {{ project.name || project.id }}
+            <span v-if="project.status === 'archived'" class="badge text-bg-secondary ms-1">Archived</span>
           </div>
-          <small class="text-muted">
-            {{ project.slug || project.id }}
-            <span v-if="project.team_name"> · {{ project.team_name }}</span>
-            <span v-if="project.my_role"> · {{ project.my_role }}</span>
-          </small>
+          <div v-if="project.description" class="small text-muted text-truncate">
+            {{ project.description }}
+          </div>
         </div>
         <button
-          v-if="isActiveProjectAdmin"
+          type="button"
           class="btn btn-sm btn-outline-primary flex-shrink-0"
-          @click="goEdit(project.slug || project.id)"
-        >
-          Open
-        </button>
-        <button
-          v-else
-          class="btn btn-sm btn-outline-primary flex-shrink-0"
-          @click="openWorkspace(project)"
+          @click="openProject(project)"
         >
           Open
         </button>
@@ -69,7 +61,7 @@
 
     <div v-else class="text-center my-5">
       <p v-if="listingArchived" class="text-muted mb-0">No archived projects.</p>
-      <p v-else class="text-muted mb-0">No projects found.</p>
+      <p v-else class="text-muted mb-0">No projects yet.</p>
     </div>
   </main>
 </template>
@@ -86,7 +78,6 @@ const route = useRoute();
 const router = useRouter();
 const userStore = useUserStore();
 const {
-  isActiveProjectAdmin,
   setActiveProject,
   activeProject,
   activeProjectId,
@@ -99,12 +90,19 @@ const loading = ref(true);
 const errorMessage = ref('');
 
 function statusFromQuery(value) {
-  return String(value || '') === 'archived' ? 'archived' : 'active';
+  const v = String(value || '');
+  if (v === 'archived' || v === 'all') return v;
+  return 'active';
 }
 
 const statusFilter = ref(statusFromQuery(route.query.status));
 const listingArchived = computed(() => statusFilter.value === 'archived');
-const showCatalog = computed(() => listingArchived.value || callerIsSuper);
+const showCatalog = computed(
+  () =>
+    listingArchived.value
+    || callerIsSuper
+    || canManageTeam(userStore.user?.role, userStore.user?.caps)
+);
 const canCreateProject = computed(() =>
   canManageTeam(userStore.user?.role, userStore.user?.caps)
 );
@@ -133,7 +131,7 @@ function workspaceTarget() {
 
 async function enterListOrRedirect() {
   if (showCatalog.value) {
-    document.title = listingArchived.value ? 'Archived projects' : 'Projects';
+    document.title = 'Projects';
     await loadProjectList();
     return;
   }
@@ -146,7 +144,13 @@ async function enterListOrRedirect() {
     router.replace({ name: 'adminProjectsEdit', params: { id } });
     return;
   }
-  router.replace({ name: 'adminProjectsAdd' });
+  router.replace({ name: 'home' });
+}
+
+function onStatusFilterChange(event) {
+  const status = statusFromQuery(event.target?.value);
+  const query = status === 'active' ? {} : { status };
+  router.replace({ name: 'adminProjects', query });
 }
 
 watch(
@@ -163,17 +167,13 @@ onMounted(() => {
   enterListOrRedirect();
 });
 
-function goEdit(projectRef) {
-  setActiveProject(projectRef);
-  const project = visibleProjects.value.find(
-    (p) => String(p.slug || p.id) === String(projectRef) || String(p.id) === String(projectRef)
-  );
-  const query = project?.status === 'archived' ? { tab: 'settings' } : undefined;
-  router.push({ name: 'adminProjectsEdit', params: { id: projectRef }, query });
-}
-
-function openWorkspace(project) {
+function openProject(project) {
+  const projectRef = project.slug || project.id;
   setActiveProject(String(project.id));
-  router.push({ name: 'projectWorkspace', params: { id: project.slug || project.id } });
+  if (canCreateProject.value) {
+    router.push({ name: 'adminProjectsEdit', params: { id: projectRef } });
+    return;
+  }
+  router.push({ name: 'projectWorkspace', params: { id: projectRef } });
 }
 </script>

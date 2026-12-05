@@ -260,7 +260,7 @@
 
           <h6 class="mt-4">Labs — platform credits this month</h6>
           <p class="small text-muted">
-            “Platform credits” is the shared quota on the platform key. “Team key” means that lab pays Anthropic directly.
+            “Platform credits” is the shared quota on the platform key. “Lab key” means that lab pays Anthropic directly.
           </p>
           <div class="table-responsive">
             <table class="table table-sm align-middle mb-0">
@@ -274,16 +274,16 @@
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="row in aiTeams" :key="row.team_id">
+                <tr v-for="row in aiTeams" :key="row.lab_id">
                   <td>{{ row.name }}</td>
-                  <td>{{ row.has_byok ? 'Team key' : 'Platform credits' }}</td>
+                  <td>{{ row.has_byok ? 'Lab key' : 'Platform credits' }}</td>
                   <td>
-                    <template v-if="row.has_byok">{{ formatTokens(row.used_byok) }} (team key)</template>
+                    <template v-if="row.has_byok">{{ formatTokens(row.used_byok) }} (lab key)</template>
                     <template v-else>{{ formatTokens(row.used) }} / {{ formatTokens(row.monthly_token_quota) }}</template>
                   </td>
                   <td>{{ row.has_byok ? '—' : formatTokens(row.remaining) + ' left' }}</td>
                   <td>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" @click="labTeamId = row.team_id">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @click="labTeamId = row.lab_id">
                       Configure
                     </button>
                   </td>
@@ -295,20 +295,20 @@
             </table>
           </div>
 
-          <h6 class="mt-4">Lab Anthropic key</h6>
+          <h6 class="mt-4">Lab quota</h6>
           <p class="small text-muted">
-            Same mechanism as the platform key. Pick a lab to add or replace its key and see per-member usage.
+            Pick a lab to set its platform-credit quota and see its usage. Each lab’s Admins manage its own Anthropic key in Lab settings.
           </p>
           <div class="mb-3">
             <label class="form-label">Lab</label>
             <select v-model="labTeamId" class="form-select">
               <option value="">Select a lab…</option>
-              <option v-for="row in aiTeams" :key="row.team_id" :value="row.team_id">{{ row.name }}</option>
+              <option v-for="row in aiTeams" :key="row.lab_id" :value="row.lab_id">{{ row.name }}</option>
             </select>
           </div>
           <TeamAiSettings
             v-if="labTeamId"
-            :team-id="labTeamId"
+            :lab-id="labTeamId"
             :can-edit="true"
             @saved="loadAiSettings"
           />

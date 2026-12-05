@@ -8,7 +8,6 @@ import ProjectHomePanel from '@/components/project/ProjectHomePanel.vue';
 import ProjectDatasetMasterDetail from '@/components/project/ProjectDatasetMasterDetail.vue';
 import ProjectRedcapCard from '@/components/project/ProjectRedcapCard.vue';
 import ProjectAnalyticsPanel from '@/components/project/ProjectAnalyticsPanel.vue';
-import ProjectReportsPanel from '@/components/project/ProjectReportsPanel.vue';
 import TeamAiSettings from '@/components/TeamAiSettings.vue';
 import OwningTeamPanel from '@/components/project/OwningTeamPanel.vue';
 import AuditLogPanel from '@/components/audit/AuditLogPanel.vue';
@@ -118,11 +117,11 @@ function confirmUnlink() {
   if (id) emit('unlink-dataset', id);
 }
 
-const VALID_TABS = ['home', 'overview', 'docs', 'analytics', 'jupyter', 'people', 'settings', 'audit'];
+const VALID_TABS = ['home', 'overview', 'docs', 'analytics', 'people', 'settings', 'audit'];
 
 // Project audit tab: the IRB access report for any project Admin (owner or the team's admin,
 // MVP H-09b), plus the raw HIPAA audit log for the team's admin only (ADR-004, H-11).
-const { memberships } = useTeamContext();
+const { memberships, isActiveLabAdmin } = useTeamContext();
 const canRawAudit = computed(() => {
   const tid = props.form?.team_id != null ? String(props.form.team_id) : '';
   if (!tid || !props.form?.id) return false;
@@ -136,7 +135,7 @@ const auditView = ref('irb');
 
 function tabFromQuery() {
   const raw = String(route.query.tab || '');
-  const t = raw === 'datasets' ? 'overview' : raw;
+  const t = raw === 'datasets' ? 'overview' : raw === 'jupyter' ? 'analytics' : raw;
   if (t === 'settings' && !props.canManage) return 'home';
   if (t === 'audit') return canAudit.value ? 'audit' : 'home';
   if (!props.isParticipant && !['home', 'overview', 'people'].includes(t)) return 'home';
@@ -173,16 +172,15 @@ function goDatasetsTab() {
 const navItems = computed(() => {
   const items = props.isParticipant
     ? [
-        { id: 'home', label: 'Overview', icon: 'bi bi-speedometer2' },
+        { id: 'home', label: 'Home', icon: 'bi bi-house' },
         { id: 'overview', label: 'Datasets', icon: 'bi bi-database' },
         { id: 'docs', label: 'Docs', icon: 'bi bi-file-earmark-text' },
         { id: 'analytics', label: 'Analytics', icon: 'bi bi-graph-up' },
-        { id: 'jupyter', label: 'Jupyter', icon: 'bi bi-journal-code' },
         { id: 'people', label: 'People', icon: 'bi bi-people' },
       ]
     // Not on the project: home, linked datasets, and the roster only.
     : [
-        { id: 'home', label: 'Overview', icon: 'bi bi-speedometer2' },
+        { id: 'home', label: 'Home', icon: 'bi bi-house' },
         { id: 'overview', label: 'Datasets', icon: 'bi bi-database' },
         { id: 'people', label: 'People', icon: 'bi bi-people' },
       ];
@@ -327,37 +325,10 @@ const canInvite = computed(() => {
             :can-manage="canManage"
             :project-id="form.id ? String(form.id) : ''"
             :jupyter-url="jupyterUrl"
+            :current-user-id="currentUserId"
             @run-complete="emit('dataset-run-complete')"
             @go-datasets="goDatasetsTab"
           />
-          <ProjectReportsPanel
-            class="mt-3"
-            :project-id="form.id ? String(form.id) : ''"
-            :datasets="linkedDatasetRows"
-            :can-manage="canManage"
-            :current-user-id="currentUserId"
-          />
-        </section>
-
-        <section v-else-if="section === 'jupyter'">
-          <div class="card p-3">
-            <h5 class="card-title mb-2">JupyterLab</h5>
-            <template v-if="jupyterUrl">
-              <p class="small text-muted mb-3">
-                Optional hosted notebook environment for this deployment.
-              </p>
-              <a class="btn btn-primary" :href="jupyterUrl" target="_blank" rel="noopener noreferrer">
-                Open JupyterLab
-                <i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i>
-              </a>
-            </template>
-            <template v-else>
-              <p class="small text-muted mb-0">
-                Hosted JupyterLab is not enabled. Use Contributions notebooks or your own environment
-                with a personal API key.
-              </p>
-            </template>
-          </div>
         </section>
 
         <section v-else-if="section === 'people'">
@@ -478,8 +449,7 @@ const canInvite = computed(() => {
             class="mt-3"
             mode="usage"
             :team-id="String(form.team_id)"
-            :can-edit="canManage"
-            @go-config="setSection('settings')"
+            :can-edit="isActiveLabAdmin"
           />
         </section>
 
@@ -614,14 +584,13 @@ const canInvite = computed(() => {
               Restore project
             </button>
           </div>
-          <TeamAiSettings
-            v-if="form.team_id"
-            class="mt-3"
-            mode="config"
-            :team-id="String(form.team_id)"
-            :can-edit="canManage"
-            @go-usage="setSection('people')"
-          />
+          <div v-if="form.team_id && isActiveLabAdmin" class="card p-3 mt-3">
+            <h5 class="card-title mb-1">PHI-safe AI chat</h5>
+            <p class="text-muted small mb-0">
+              The Anthropic key and quota are set for the whole lab in
+              <RouterLink :to="{ name: 'labSettings' }">Lab settings</RouterLink>.
+            </p>
+          </div>
         </section>
       </div>
     </div>

@@ -40,7 +40,7 @@
           <button
             type="button"
             class="nav-chat-btn"
-            :class="{ 'nav-chat-btn--open': chatStore.open }"
+            :class="{ 'nav-chat-btn--panel': chatStore.open }"
             v-tooltip.bottom="'PHI-safe AI chat (⌘J)'"
             aria-label="PHI-safe AI chat"
             :aria-pressed="chatStore.open"
@@ -48,7 +48,7 @@
           >
             <i
               class="bi"
-              :class="chatStore.open ? 'bi-chat-fill' : 'bi-chat'"
+              :class="chatStore.open ? 'bi-chat-square-fill' : 'bi-chat-square'"
               aria-hidden="true"
             ></i>
           </button>
@@ -98,7 +98,12 @@
     </div>
   </nav>
 
-  <AboutModal :open="showAbout" @close="showAbout = false" />
+  <AboutModal
+    :open="showAbout"
+    @close="showAbout = false"
+    @report-issue="onAboutReportIssue"
+  />
+  <ReportIssueModal :open="showReportIssue" @close="showReportIssue = false" />
 </template>
 
 <script setup>
@@ -118,6 +123,7 @@ const { user } = storeToRefs(userStore);
 import { useUIStore } from '../stores/ui';
 import { isSuperAdmin, roleLabel } from '@/utils/roles';
 import AboutModal from '@/components/AboutModal.vue';
+import ReportIssueModal from '@/components/ReportIssueModal.vue';
 import { clearUsageSessionFlags } from '@/utils/clientUsage';
 import { api, authHeaders } from '@/utils/api';
 import { useChatStore } from '@/stores/chat';
@@ -126,6 +132,12 @@ const chatStore = useChatStore();
 
 const navEl = ref(null);
 const showAbout = ref(false);
+const showReportIssue = ref(false);
+
+function onAboutReportIssue() {
+  showAbout.value = false;
+  showReportIssue.value = true;
+}
 
 function onSignOutClick() {
   localStorage.removeItem('w4h.user.token');
@@ -419,11 +431,16 @@ watch(homeBrandTooltip, () => {
   height: 2rem;
   padding: 0;
   border: 0;
-  border-radius: 0.35rem;
+  border-radius: 0;
   background: transparent !important;
   color: #ffffff;
   font-size: 1.15rem;
   cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+
+.nav-chat-btn--panel {
+  border-bottom-color: transparent;
 }
 
 .account-trigger {

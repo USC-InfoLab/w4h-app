@@ -31,7 +31,7 @@
               class="form-select"
               :disabled="teamLocked || loadingTeams"
             >
-              <option value="" disabled>Select a team…</option>
+              <option v-if="!form.team_id" value="" disabled>Select a team…</option>
               <option v-for="t in teams" :key="t.id" :value="t.id">
                 {{ t.name }}{{ t.slug ? ` (${t.slug})` : '' }}
               </option>

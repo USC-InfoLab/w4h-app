@@ -16,39 +16,31 @@
             data-bs-toggle="dropdown"
             data-bs-auto-close="outside"
             aria-expanded="false"
-            :disabled="editMode"
           >
             Documentation Menu
             <i class="bi bi-chevron-right docs-menu-caret" aria-hidden="true"></i>
           </button>
           <div class="dropdown-menu docs-dropdown-panel" aria-labelledby="docsMenuDropdown">
             <DocsSidebarNav
-              :is-admin-ui="isAdminUI"
-              :edit-mode="editMode"
               :grouped-docs="groupedDocs"
               :opendocs="opendocs"
               :active-slug="route.params?.slug ?? ''"
               flat-menu
-              @new-doc="onMenuNewDoc"
               @toggle-doc="toggledoc"
               @navigated="closeDocsMenus"
             />
           </div>
         </div>
 
-        <div class="docs-subnav-title flex-grow-1 text-truncate text-center px-1" :title="docPageTitle || undefined">
-          {{ subnavTitle }}
-        </div>
+        <!-- Category only (same pill as search) — not stacked on the page title -->
+        <span
+          v-if="docTypeLabel && !isSearchPage"
+          class="docs-type-pill docs-subnav-pill flex-shrink-0"
+        >{{ docTypeLabel }}</span>
+
+        <div class="flex-grow-1" aria-hidden="true" />
 
         <div class="d-flex align-items-center gap-1 flex-shrink-0">
-          <template v-if="showDocAdminActions">
-            <button type="button" class="btn btn-sm btn-primary" @click="editMode = true">
-              <i class="bi bi-pencil"></i><span class="d-none d-sm-inline ms-1">Edit</span>
-            </button>
-            <button type="button" class="btn btn-sm btn-danger" @click="openDeleteModal(selecteddoc)">
-              <span class="d-none d-sm-inline">Delete</span><span class="d-sm-none"><i class="bi bi-trash"></i></span>
-            </button>
-          </template>
           <div v-if="selecteddoc?.toc?.length" class="dropdown">
             <button
               id="docsTocDropdown"
@@ -57,7 +49,6 @@
               data-bs-toggle="dropdown"
               data-bs-auto-close="outside"
               aria-expanded="false"
-              :disabled="editMode"
             >
               On this page
               <i class="bi bi-chevron-right docs-menu-caret" aria-hidden="true"></i>
@@ -67,7 +58,6 @@
               <DocsPageToc
                 :toc="selecteddoc.toc"
                 :slug="selecteddoc.slug"
-                :edit-mode="editMode"
                 @navigated="closeDocsMenus"
               />
             </div>
@@ -86,62 +76,34 @@
         ref="leftPane"
         class="docs-sidebar border-end"
       >
-        <div class="position-sticky" style="top: 1rem;">
-          <DocsSidebarNav
-            :is-admin-ui="isAdminUI"
-            :edit-mode="editMode"
-            :grouped-docs="groupedDocs"
-            :opendocs="opendocs"
-            :active-slug="route.params?.slug ?? ''"
-            @new-doc="goToNewDoc"
-            @toggle-doc="toggledoc"
-          />
-        </div>
+        <DocsSidebarNav
+          :grouped-docs="groupedDocs"
+          :opendocs="opendocs"
+          :active-slug="route.params?.slug ?? ''"
+          @toggle-doc="toggledoc"
+        />
       </aside>
 
       <div ref="rightPane" class="docs-content" id="top">
-        <template v-if="isAdminUI && isEditing">
-          <div class="pt-3">
-            <Suspense>
-              <MdDocEditable :slug="route.params.slug ?? null" :is-new="props.isNewDoc" @saved="onDocSaved"
-                @close="exitEditMode" />
-            </Suspense>
-          </div>
-        </template>
+        <div v-if="route.params?.slug === 'search'">
+          <DocsSearch />
+        </div>
 
-        <template v-else>
-          <div v-if="route.params?.slug === 'search'">
-            <DocsSearch />
+        <div v-else-if="selecteddoc">
+          <div class="md-preview p-3">
+            <h1 v-if="docPageTitle" :id="docPageTitleId">{{ docPageTitle }}</h1>
+            <div :key="selecteddoc.slug" v-html="displayHtml" @click="onDocContentClick"></div>
           </div>
 
-          <div v-else-if="selecteddoc">
-            <div v-if="showDocAdminActions && showBrowseSidebar" class="docs-admin-actions d-flex">
-              <button class="btn btn-sm btn-primary edit-btn me-2" @click="editMode = true">
-                <i class="bi bi-pencil me-1"></i> Edit
-              </button>
-              <button type="button" class="btn btn-sm delete-btn btn-danger" @click="openDeleteModal(selecteddoc)">
-                Delete
-              </button>
-            </div>
-
-            <div class="md-preview p-3">
-              <h1 v-if="docPageTitle" :id="docPageTitleId">{{ docPageTitle }}</h1>
-              <div :key="selecteddoc.slug" v-html="displayHtml" @click="onDocContentClick"></div>
-            </div>
-
-            <div v-if="selecteddoc.updated_at" class="doc-last-edited px-3 pb-4">
-              Last updated{{ selecteddoc.updated_by ? ` by ${selecteddoc.updated_by}` : '' }}
-              on {{ formatDocDate(selecteddoc.updated_at) }}
-            </div>
+          <div v-if="selecteddoc.updated_at" class="doc-last-edited px-3 pb-4">
+            Last updated{{ selecteddoc.updated_by ? ` by ${selecteddoc.updated_by}` : '' }}
+            on {{ formatDocDate(selecteddoc.updated_at) }}
           </div>
-        </template>
+        </div>
 
         <a href="#top" v-show="showBackToTop" class="btn btn-secondary btn-sm back-to-top-fade">↑ Top</a>
       </div>
     </div>
-
-    <DocsDeleteDocModal :show="showDeleteModal" :doc="docToDelete" @close="showDeleteModal = false"
-      @deleted="handleDeleted" />
   </main>
 </template>
 
@@ -153,7 +115,6 @@ import { api, authHeaders } from '@/utils/api';
 import { APP_NAME } from '@/utils/defs';
 
 import { Dropdown } from 'bootstrap';
-import DocsDeleteDocModal from '@/components/DocsDeleteDocModal.vue';
 import DocsSearch from '@/components/DocsSearch.vue';
 import DocsSidebarNav from '@/components/DocsSidebarNav.vue';
 import DocsPageToc from '@/components/DocsPageToc.vue';
@@ -164,68 +125,8 @@ import { docsHeadingHashId } from '@/utils/docsHeadingId';
 
 const NARROW_MQ = '(max-width: 767.98px)';
 
-const { fetchDocTypes } = useDocTypes();
+const { fetchDocTypes, formatDocTypeLabel } = useDocTypes();
 const { showDeveloperDocs, isDeveloperDoc } = useDocsAudience();
-
-const showDeleteModal = ref(false);
-const docToDelete = ref(null);
-
-function exitEditMode() {
-  editMode.value = false;
-  if (props.isNewDoc) {
-    router.push({ name: 'docs', params: { slug: 'home' } });
-  }
-}
-
-async function onDocSaved(updatedDoc) {
-  // 1. Update the master list
-  // If the slug changed, find by ID instead of slug to replace the old entry
-  const idx = allDocs.value.findIndex(d => d.id === updatedDoc.id || d.slug === updatedDoc.slug);
-
-  if (idx !== -1) {
-    allDocs.value[idx] = { ...updatedDoc };
-  } else {
-    allDocs.value.push(updatedDoc);
-  }
-
-  // 2. Set as active doc
-  selecteddoc.value = updatedDoc;
-
-  // 3. IMPORTANT: If the slug changed, update the URL without reloading
-  // This triggers handleSlug() via your watcher and keeps everything in sync
-  if (route.params.slug !== updatedDoc.slug) {
-    await router.replace({
-      name: 'docs',
-      params: { slug: updatedDoc.slug },
-      hash: route.hash
-    });
-  }
-
-
-  // Do not close after save!
-  //editMode.value = false;
-}
-
-function openDeleteModal(doc) {
-  docToDelete.value = doc;
-  showDeleteModal.value = true;
-}
-
-function handleDeleted(slug) {
-  // 1. remove doc from local master list
-  allDocs.value = allDocs.value.filter(d => d.slug !== slug);
-
-  // 2. Clear selected doc if it was the one deleted
-  if (selecteddoc.value?.slug === slug) {
-    selecteddoc.value = null;
-
-    // 3. Navigate back to the main docs view so the URL isn't pointing to a 404
-    router.push({ name: 'docs', params: { slug: 'home' } });
-  }
-
-  // 4. Clean up open sidebar sections
-  opendocs.value = opendocs.value.filter(s => s !== slug);
-}
 
 import { useRoute, useRouter } from 'vue-router';
 const router = useRouter();
@@ -248,10 +149,7 @@ function applyMermaidTheme() {
 
 applyMermaidTheme();
 
-import MdDocEditable from '@/components/MdDocEditable.vue';
 import { handleDocContentClick, rewriteDocMediaUrls } from '@/utils/docMedia';
-
-const editMode = ref(false);
 
 const allDocs = ref([]);
 const opendocs = ref([]);
@@ -274,9 +172,6 @@ const isNarrow = ref(typeof window !== 'undefined' && window.matchMedia(NARROW_M
 
 const isAdminUI = computed(() => canAccessAdminUi(user.value?.role, user.value?.caps));
 const isSearchPage = computed(() => route.params?.slug === 'search');
-const showDocAdminActions = computed(() =>
-  isAdminUI.value && selecteddoc.value && !isEditing.value && !isSearchPage.value
-);
 const hideSidebar = computed(() => selecteddoc.value?.show_in_docs === false && selecteddoc.value?.slug !== 'home');
 const showBrowseSidebar = computed(() => !hideSidebar.value && !isNarrow.value);
 const showDocsSubnav = computed(() => !hideSidebar.value && isNarrow.value);
@@ -289,25 +184,17 @@ const docPageTitle = computed(() => {
 const docPageTitleId = computed(() =>
   docPageTitle.value ? docsHeadingHashId(docPageTitle.value) || 'doc-title' : 'doc-title'
 );
-const subnavTitle = computed(() => {
-  if (isSearchPage.value) return 'Search';
-  return docPageTitle.value || 'Help';
+/** Category chip for the sticky subnav (narrow); same pill as search results. */
+const docTypeLabel = computed(() => {
+  const type = selecteddoc.value?.doc_type;
+  if (!type) return '';
+  return formatDocTypeLabel(type);
 });
-
 function closeDocsMenus() {
   if (!subnavEl.value) return;
   subnavEl.value.querySelectorAll('[data-bs-toggle="dropdown"]').forEach((toggle) => {
     Dropdown.getInstance(toggle)?.hide();
   });
-}
-
-function goToNewDoc() {
-  router.push({ name: 'docNew' });
-}
-
-function onMenuNewDoc() {
-  closeDocsMenus();
-  goToNewDoc();
 }
 
 function initDocsMenus() {
@@ -325,8 +212,14 @@ function destroySplit() {
   // HMR / breakpoint flips can leave Split.js gutter nodes behind, which then
   // sit as extra flex children and pinch the read pane.
   splitRoot.value?.querySelectorAll(':scope > .gutter').forEach((el) => el.remove());
-  if (leftPane.value) leftPane.value.style.width = '';
-  if (rightPane.value) rightPane.value.style.width = '';
+  for (const el of [leftPane.value, rightPane.value]) {
+    if (!el) continue;
+    el.style.width = '';
+    el.style.flexBasis = '';
+    el.style.flexGrow = '';
+    el.style.flexShrink = '';
+    el.style.maxWidth = '';
+  }
 }
 
 function sanitizeSplitSizes(raw) {
@@ -384,12 +277,26 @@ function initSplitIfNeeded() {
   };
 
   try {
+    // Flexbox elementStyle — default Split.js floats overlap under display:flex
+    // and let the content scrollbar paint through the sidebar.
     splitInstance = Split([leftPane.value, rightPane.value], {
       sizes,
       minSize: [150, 300],
       gutterSize: 8,
       cursor: 'col-resize',
       snapOffset: 0,
+      elementStyle: (_dimension, size, gutterSize) => ({
+        'flex-grow': '0',
+        'flex-shrink': '0',
+        'flex-basis': `calc(${size}% - ${gutterSize}px)`,
+        'max-width': `calc(${size}% - ${gutterSize}px)`,
+      }),
+      gutterStyle: (_dimension, gutterSize) => ({
+        'flex-grow': '0',
+        'flex-shrink': '0',
+        'flex-basis': `${gutterSize}px`,
+        width: `${gutterSize}px`,
+      }),
       onDragEnd: (newSizes) => {
         localStorage.setItem('docs.split.sizes', JSON.stringify(newSizes));
       }
@@ -412,7 +319,6 @@ function handleResize() {
 }
 
 async function refreshMermaidInPreview() {
-  if (editMode.value || props.isNewDoc) return;
   await nextTick();
   const container = document.querySelector('.md-preview');
   if (!container) return;
@@ -536,7 +442,6 @@ function ensureCopyButtonsListener() {
 async function handleSlug(slug) {
   if (slug === 'search') {
     selecteddoc.value = null;
-    editMode.value = false;
   }
 
   if (!slug || slug === 'search') {
@@ -598,20 +503,6 @@ function onMdPreviewMediaClick(e) {
 
 const showBackToTop = ref(true);
 
-const props = defineProps({
-  isNewDoc: { type: Boolean, default: false }
-});
-
-const isEditing = computed(() => props.isNewDoc || editMode.value);
-
-watch(() => props.isNewDoc, (isNew) => {
-  if (isNew) {
-    selecteddoc.value = null;
-    // editMode remains false because isNewDoc is already true
-    // resulting in isEditing being true.
-  }
-});
-
 onMounted(async () => {
   document.title = `${APP_NAME} Docs`;
 
@@ -650,7 +541,7 @@ watch(
 );
 
 watch(
-  () => [selecteddoc.value?.html, editMode.value, props.isNewDoc],
+  () => selecteddoc.value?.html,
   async () => {
     await refreshMermaidInPreview();
   },
@@ -1049,10 +940,11 @@ div .alert {
 .gutter.gutter-horizontal {
   width: 8px !important;
   cursor: col-resize;
-  background-color: transparent !important;
+  background-color: var(--bs-body-bg) !important;
   box-shadow: none;
   position: relative;
-  z-index: 10;
+  z-index: 3;
+  align-self: stretch;
 }
 
 .gutter.gutter-horizontal::after {
@@ -1130,10 +1022,11 @@ div .alert {
   padding-top: 0.75rem;
 }
 
-/* Layout for Split.js panes — fill padded main, do not re-count navbar */
+/* Layout for Split.js panes — fill viewport under navbar */
 .docs-split {
   display: flex;
   flex: 1 1 auto;
+  align-items: stretch;
   min-height: 0;
   width: 100%;
   height: auto;
@@ -1142,13 +1035,17 @@ div .alert {
 }
 
 .docs-sidebar {
+  position: relative;
+  z-index: 2;
+  isolation: isolate;
   overflow: auto;
   min-width: 150px;
   max-width: 600px;
   width: 280px;
-  padding: 0.5rem 1rem;
+  min-height: 0;
+  padding: 0.75rem 1rem;
   box-sizing: border-box;
-  background: var(--bs-body-bg);
+  background-color: var(--bs-body-bg);
 }
 
 .docs-split--subnav {
@@ -1167,7 +1064,7 @@ div .alert {
   }
 }
 
-/* Fixed subnav directly under main navbar (Focus + small screens) */
+/* Fixed subnav directly under main navbar (narrow screens) */
 .docs-subnav {
   --docs-subnav-height: 2.5rem;
   position: fixed;
@@ -1185,6 +1082,21 @@ div .alert {
   padding-right: 0.5rem;
 }
 
+.docs-subnav-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bs-secondary-color);
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
+  line-height: 1.3;
+}
+
 .docs-subnav-btn {
   color: var(--bs-body-color);
   text-decoration: none;
@@ -1196,14 +1108,6 @@ div .alert {
 .docs-subnav-btn:disabled {
   opacity: 0.5;
   pointer-events: none;
-}
-
-.docs-subnav-title {
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--bs-body-color);
-  line-height: 1.25;
-  min-width: 0;
 }
 
 .docs-menu-caret {
@@ -1261,12 +1165,16 @@ aside a.text-decoration-none {
 }
 
 .docs-content {
+  position: relative;
+  z-index: 1;
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   width: auto;
   overflow-x: hidden;
   overflow-y: auto;
   scroll-behavior: smooth;
+  background-color: var(--bs-body-bg);
 }
 
 /* Keep code blocks scrollable internally, not the whole page */

@@ -1,16 +1,19 @@
 <script setup>
 // Project Analytics tab (ADR-032): only the analyses this project added — built-ins first —
-// with + Add analysis (project Admins), producer run status and notebook export (… menu: Python or R).
+// with + Add analysis (project Admins), producer run status, and notebook export (… menu: Python or R).
+// JupyterLab is an optional heading link when this install has one — not a project section.
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Modal } from 'bootstrap';
 import { api, authHeaders } from '@/utils/api';
 import { contributionKinds } from '@/utils/contributionKinds';
+import { mergeOptInIntoAvailable, visibleProjectAnalyses } from '@/utils/projectAnalyses';
 import ContributionKindBadges from '@/components/contributions/ContributionKindBadges.vue';
 import RunContributionDialog from '@/components/project/RunContributionDialog.vue';
 const CohortAnalyticsPanel = defineAsyncComponent(() => import('@/components/project/CohortAnalyticsPanel.vue'));
 // Charts pull in ECharts — load it only when the Analytics tab is opened (ADR-029).
 import CachedCohortSummary from '@/components/project/CachedCohortSummary.vue';
 import AskSqlCard from '@/components/project/AskSqlCard.vue';
+import ProjectReportsPanel from '@/components/project/ProjectReportsPanel.vue';
 const SignalExplorer = defineAsyncComponent(() => import('@/components/viz/SignalExplorer.vue'));
 
 const props = defineProps({
@@ -19,6 +22,7 @@ const props = defineProps({
   canManage: { type: Boolean, default: false },
   projectId: { type: String, default: '' },
   jupyterUrl: { type: String, default: '' },
+  currentUserId: { type: [String, Number], default: null },
 });
 
 const emit = defineEmits(['update:selectedDatasetId', 'run-complete', 'go-datasets']);
@@ -134,9 +138,10 @@ async function loadAnalyses() {
       params,
     });
     if (seq !== loadSeq) return;
+    const items = res.data?.items || [];
     analyses.value = {
-      items: res.data?.items || [],
-      available: res.data?.available || [],
+      items: visibleProjectAnalyses(items),
+      available: mergeOptInIntoAvailable(items, res.data?.available || []),
       can_manage: res.data?.can_manage,
     };
   } catch (err) {
@@ -254,6 +259,10 @@ function onDatasetChange(event) {
   emit('update:selectedDatasetId', event.target.value);
 }
 
+function needsDataset(item) {
+  return item?.key !== 'builtin:reports';
+}
+
 watch(
   orderedDatasets,
   (rows) => {
@@ -292,7 +301,14 @@ onBeforeUnmount(() => {
       <div>
         <h5 class="mb-1">Project analytics</h5>
         <p class="small text-muted mb-0">
-          The analyses this project uses, for the selected dataset.
+          Analyses this project uses. Charts and summaries pick a dataset on the card.
+          <a
+            v-if="jupyterUrl"
+            :href="jupyterUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="ms-1"
+          >JupyterLab <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>
         </p>
       </div>
       <button
@@ -311,24 +327,6 @@ onBeforeUnmount(() => {
         Add a dataset on the Project datasets tab →
       </button>
     </div>
-    <div v-else class="row g-2 align-items-end mb-3">
-      <div class="col-md-8">
-        <label class="form-label small mb-0" for="analytics-dataset">Dataset</label>
-        <select
-          id="analytics-dataset"
-          class="form-select form-select-sm"
-          :value="selectedDatasetId"
-          @change="onDatasetChange"
-        >
-          <option v-for="d in orderedDatasets" :key="d.id" :value="d.id">
-            {{ d.name }}{{ d.loaded ? ' · loaded' : ' · needs data' }}
-          </option>
-        </select>
-      </div>
-      <div class="col-md-4 small text-muted">
-        <span v-if="selectedDataset?.loaded">{{ selectedDataset.table_count }} table(s)</span>
-      </div>
-    </div>
 
     <div v-if="actionError" class="alert alert-danger small py-2" role="alert">{{ actionError }}</div>
     <div v-if="analysesError" class="alert alert-warning small py-2" role="alert">
@@ -336,24 +334,8 @@ onBeforeUnmount(() => {
       <button type="button" class="btn btn-link btn-sm p-0 align-baseline ms-1" @click="loadAnalyses">Retry</button>
     </div>
 
-    <!-- No data, no analytics: one message instead of a column of cards that cannot run. -->
     <div
-      v-if="selectedDataset && !selectedDataset.loaded"
-      class="text-center border rounded p-4 mb-3"
-    >
-      <i class="bi bi-database fs-3 text-muted" aria-hidden="true"></i>
-      <p class="mb-1 mt-2"><strong>{{ selectedDataset.name }}</strong> has no data yet.</p>
-      <p class="small text-muted mb-2">The analyses appear here once it is loaded.</p>
-      <button type="button" class="btn btn-sm btn-primary" @click="emit('go-datasets')">
-        Load data on Project datasets
-      </button>
-      <p v-if="analyses.items.length" class="small text-muted mb-0 mt-3">
-        Ready to run then: {{ analyses.items.map((i) => i.title).join(', ') }}.
-      </p>
-    </div>
-
-    <div
-      v-else-if="!analysesLoading && !analysesError && analyses.items.length === 0"
+      v-if="!analysesLoading && !analysesError && analyses.items.length === 0"
       class="text-center border rounded p-4 mb-3"
     >
       <i class="bi bi-graph-up fs-3 text-muted" aria-hidden="true"></i>
@@ -365,13 +347,26 @@ onBeforeUnmount(() => {
     </div>
 
     <section
-      v-for="item in (selectedDataset?.loaded ? analyses.items : [])"
+      v-for="item in analyses.items"
       :key="item.key"
-      class="analysis-block mb-3"
+      class="card analysis-block mb-3"
       :aria-label="item.title"
     >
-      <!-- Toolbar shared by every analysis: notebook export for everyone, remove for Admins. -->
-      <div class="d-flex align-items-center justify-content-end gap-1 mb-1 analysis-toolbar">
+      <div class="card-header bg-transparent d-flex flex-wrap align-items-center gap-2 py-2">
+        <h6 class="mb-0 me-auto">{{ item.title }}</h6>
+        <label v-if="needsDataset(item) && orderedDatasets.length" class="visually-hidden" :for="`analysis-ds-${item.key}`">Dataset</label>
+        <select
+          v-if="needsDataset(item) && orderedDatasets.length"
+          :id="`analysis-ds-${item.key}`"
+          class="form-select form-select-sm"
+          style="width: auto; max-width: 16rem;"
+          :value="selectedDatasetId"
+          @change="onDatasetChange"
+        >
+          <option v-for="d in orderedDatasets" :key="d.id" :value="d.id">
+            {{ d.name }}{{ d.loaded ? '' : ' · needs data' }}
+          </option>
+        </select>
         <span v-if="busyKey === `nb:${item.key}`" class="small text-muted">
           <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Preparing notebook…
         </span>
@@ -391,17 +386,17 @@ onBeforeUnmount(() => {
               <button
                 type="button"
                 class="dropdown-item"
-                :disabled="!selectedDatasetId || busyKey === `nb:${item.key}`"
+                :disabled="(needsDataset(item) && !selectedDatasetId) || busyKey === `nb:${item.key}`"
                 @click="exportNotebook(item, 'python')"
               >
-                <i class="bi bi-filetype-py me-2" aria-hidden="true"></i>Python notebook (.ipynb)
+                <i class="bi bi-filetype-py me-2" aria-hidden="true"></i>Notebook (.ipynb)
               </button>
             </li>
             <li>
               <button
                 type="button"
                 class="dropdown-item"
-                :disabled="!selectedDatasetId || busyKey === `nb:${item.key}`"
+                :disabled="(needsDataset(item) && !selectedDatasetId) || busyKey === `nb:${item.key}`"
                 @click="exportNotebook(item, 'r')"
               >
                 <i class="bi bi-file-earmark-code me-2" aria-hidden="true"></i>R notebook (.Rmd)
@@ -424,14 +419,20 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <div class="card-body">
+      <p
+        v-if="item.summary && item.key !== 'builtin:reports' && item.key !== 'builtin:cohort-summary'"
+        class="small text-muted mb-2"
+      >{{ item.summary }}</p>
       <template v-if="item.key === 'builtin:signal-explorer'">
-        <SignalExplorer :dataset-id="selectedDatasetId" :loaded="Boolean(selectedDataset?.loaded)" />
+        <SignalExplorer embedded :dataset-id="selectedDatasetId" :loaded="Boolean(selectedDataset?.loaded)" />
       </template>
       <template v-else-if="item.key === 'builtin:cohort-compare'">
-        <CohortAnalyticsPanel :dataset-id="selectedDatasetId" :loaded="Boolean(selectedDataset?.loaded)" />
+        <CohortAnalyticsPanel embedded :dataset-id="selectedDatasetId" :loaded="Boolean(selectedDataset?.loaded)" />
       </template>
       <template v-else-if="item.key === 'builtin:sql'">
         <AskSqlCard
+          embedded
           :project-id="projectId"
           :dataset-id="selectedDatasetId"
           :loaded="Boolean(selectedDataset?.loaded)"
@@ -440,22 +441,29 @@ onBeforeUnmount(() => {
       </template>
       <template v-else-if="item.key === 'builtin:cohort-summary'">
         <CachedCohortSummary
-          v-if="selectedDataset?.loaded"
+          embedded
           :dataset-id="selectedDatasetId"
           :summary="selectedSummary"
           :updated-at="selectedDataset?.summary_updated_at || null"
           :can-manage="canManage"
           @refreshed="emit('run-complete', { refreshed: true })"
         />
-        <div v-else class="card p-3 small text-muted">Cohort summary appears once the dataset is loaded.</div>
+      </template>
+      <template v-else-if="item.key === 'builtin:reports'">
+        <ProjectReportsPanel
+          embedded
+          :project-id="projectId"
+          :datasets="datasets"
+          :can-manage="canManage"
+          :current-user-id="currentUserId"
+        />
       </template>
 
       <!-- Catalog analysis card -->
-      <div v-else class="card p-3">
+      <div v-else>
         <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
           <div class="flex-grow-1 min-w-0">
             <div class="d-flex flex-wrap align-items-center gap-2">
-              <h6 class="mb-0 text-break">{{ item.title }}</h6>
               <span v-if="item.version" class="small text-muted">v{{ item.version }}</span>
             </div>
             <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
@@ -511,17 +519,9 @@ onBeforeUnmount(() => {
             >
               <i class="bi bi-play-fill" aria-hidden="true"></i> {{ runLabel(item) }}
             </button>
-            <a
-              v-if="jupyterUrl && !item.runs_in_app"
-              :href="jupyterUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="btn btn-sm btn-outline-secondary"
-            >
-              JupyterLab <i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i>
-            </a>
           </div>
         </div>
+      </div>
       </div>
     </section>
 
@@ -549,8 +549,19 @@ onBeforeUnmount(() => {
         </div>
         <div class="modal-body">
           <p class="small text-muted mb-2">
-            For <strong>{{ selectedDataset?.name || 'the selected dataset' }}</strong>.
-            Analyses marked <span class="badge text-bg-primary">Creates data</span> write a new signal into the dataset.
+            For this project. Readiness below uses
+            <strong>{{ selectedDataset?.name || 'a linked dataset' }}</strong>
+            <template v-if="orderedDatasets.length">
+              (<select
+                class="form-select form-select-sm d-inline-block ms-1"
+                style="width: auto;"
+                :value="selectedDatasetId"
+                @change="onDatasetChange"
+              >
+                <option v-for="d in orderedDatasets" :key="d.id" :value="d.id">{{ d.name }}</option>
+              </select>).
+            </template>
+            Analyses marked <span class="badge text-bg-primary">Creates data</span> write a new signal into that dataset.
           </p>
           <input
             v-model="addFilter"
@@ -626,7 +637,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.analysis-toolbar {
-  min-height: 1.75rem;
+.analysis-block :deep(.card) {
+  border: 0;
+  box-shadow: none;
 }
 </style>

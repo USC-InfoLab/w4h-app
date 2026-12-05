@@ -391,14 +391,14 @@ main {
   text-align: left;
 }
 
-/* Help/docs: full-bleed columns, shared top gutter with the rest of the app */
+/* Help/docs: full-bleed under the navbar (no top gap — same as project workspace) */
 main.docs-view {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   height: calc(100vh - var(--app-navbar-height, 52px));
   max-height: calc(100vh - var(--app-navbar-height, 52px));
-  padding: var(--app-shell-py, 1rem) 0 0 !important;
+  padding: 0 !important;
   overflow: hidden;
 }
 

@@ -12,6 +12,7 @@ import {
 const props = defineProps({
   datasetId: { type: String, default: '' },
   loaded: { type: Boolean, default: false },
+  embedded: { type: Boolean, default: false },
 });
 
 const CHARTS = [
@@ -239,8 +240,8 @@ const cards = computed(() => {
 </script>
 
 <template>
-  <div class="card p-3 mb-3 signal-explorer">
-    <div class="mb-2">
+  <div :class="embedded ? 'signal-explorer' : 'card p-3 mb-3 signal-explorer'">
+    <div v-if="!embedded" class="mb-2">
       <h6 class="mb-0">Explore signals</h6>
       <p class="small text-muted mb-0">
         Chart any signal of this dataset — wearable or clinical, any vendor. Charts are built from the

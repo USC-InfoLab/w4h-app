@@ -179,8 +179,8 @@
         </div>
       </div>
 
-      <div v-if="isSuperAdmin(user.role)" class="col-12">
-        <TeamAiSettings :team-id="team.id" :can-edit="canEditTeam" />
+      <div v-if="isSuperAdmin(user.role) && team.lab_id" class="col-12">
+        <TeamAiSettings :lab-id="String(team.lab_id)" :can-edit="canEditTeam" />
       </div>
     </div>
   </main>

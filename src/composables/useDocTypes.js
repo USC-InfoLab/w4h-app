@@ -7,13 +7,14 @@ export const DOC_TYPE_LABELS = {
   tutorial: 'Tutorials',
   reference: 'Reference',
   faq: 'FAQs',
+  releases: 'Releases',
   internal: 'Internal',
   other: 'Other',
   dev: 'Developer',
 };
 
 /** Sidebar / list ordering — matches legacy SQL CASE order. */
-export const DOC_TYPE_ORDER = ['guide', 'tutorial', 'reference', 'faq', 'internal', 'other', 'dev'];
+export const DOC_TYPE_ORDER = ['guide', 'tutorial', 'reference', 'faq', 'releases', 'internal', 'other', 'dev'];
 
 const docTypes = ref([]);
 const loaded = ref(false);

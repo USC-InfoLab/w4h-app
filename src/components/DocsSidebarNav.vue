@@ -2,14 +2,6 @@
   <div class="docs-sidebar-nav">
     <!-- Pinned: stays at the top while the doc list scrolls -->
     <div class="docs-sidebar-pinned">
-    <div v-if="isAdminUI" class="d-flex flex-column gap-1">
-      <button class="btn btn-primary btn-sm" @click="$emit('new-doc')" :disabled="editMode">
-        <i class="bi bi-plus-lg"></i> New Doc
-      </button>
-    </div>
-
-    <div v-if="isAdminUI" class="py-1 px-2 border-bottom my-0"></div>
-
     <RouterLink :to="{ name: 'docs', params: { slug: 'home' } }" custom v-slot="{ navigate, href }">
       <a :href="href" @click.prevent="onNavigate(navigate)" class="sidebar-link mb-1" :class="[
         (activeSlug === 'home' || !activeSlug) ? 'active-link' : '',
@@ -99,7 +91,6 @@ const { formatDocTypeLabel } = useDocTypes();
 const router = useRouter();
 
 const props = defineProps({
-  isAdminUI: { type: Boolean, default: false },
   editMode: { type: Boolean, default: false },
   groupedDocs: { type: Object, required: true },
   opendocs: { type: Array, required: true },
@@ -108,7 +99,7 @@ const props = defineProps({
   flatMenu: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['navigated', 'new-doc', 'toggle-doc']);
+const emit = defineEmits(['navigated', 'toggle-doc']);
 
 function formatDocType(type) {
   return formatDocTypeLabel(type);

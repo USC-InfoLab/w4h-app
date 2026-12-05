@@ -10,6 +10,7 @@ const props = defineProps({
   summary: { type: Object, default: () => ({}) },
   updatedAt: { type: String, default: null },
   canManage: { type: Boolean, default: false },
+  embedded: { type: Boolean, default: false },
 });
 const emit = defineEmits(['refreshed']);
 
@@ -89,11 +90,13 @@ const updated = computed(() => (props.updatedAt ? new Date(props.updatedAt).toLo
 </script>
 
 <template>
-  <div class="mb-3 cached-cohort">
+  <div class="cached-cohort">
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
       <div>
-        <span class="small fw-semibold">Cached cohort summary</span>
-        <span v-if="updated" class="small text-muted ms-2">Updated {{ updated }}</span>
+        <span v-if="!embedded" class="small fw-semibold">Wear and activity</span>
+        <span v-if="updated" class="small text-muted" :class="{ 'ms-2': !embedded }">
+          {{ updated ? `Last computed ${updated}` : '' }}
+        </span>
       </div>
       <div v-if="canManage" class="d-flex gap-1">
         <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="busy" @click="refresh(false)">
@@ -128,10 +131,15 @@ const updated = computed(() => (props.updatedAt ? new Date(props.updatedAt).toLo
       </div>
     </form>
 
+    <p class="small text-muted mb-2">
+      Wear (hours the band was on, using heart rate as the proxy) and activity (METs from calories).
+      Numbers are stored on this dataset so opening Analytics does not scan every row again.
+      Refresh after a new import.
+    </p>
     <p v-if="!hasAnything" class="small text-muted mb-0">
-      Nothing cached yet.
-      <template v-if="canManage">Refresh to compute wear compliance and METs from this dataset's signals.</template>
-      <template v-else>An Admin can refresh it.</template>
+      Not computed yet.
+      <template v-if="canManage">Refresh once to summarize this dataset.</template>
+      <template v-else>An Admin can compute it.</template>
     </p>
 
     <div v-else class="row g-2">

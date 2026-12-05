@@ -29,16 +29,11 @@ const routes = [
   { path: '/userProfileEdit', name: 'userProfileEdit', component: () => import('../views/UserProfileEdit.vue'), meta: { requiresAuth: true } },
   { path: '/team/new', name: 'newTeam', component: () => import('../views/NewTeamView.vue'), meta: { requiresAuth: true } },
   { path: '/team/settings', name: 'teamSettings', component: () => import('../views/TeamSettingsView.vue'), meta: { requiresAuth: true } },
+  { path: '/lab/settings', name: 'labSettings', component: () => import('../views/LabSettingsView.vue'), meta: { requiresAuth: true, teamAdminPage: true } },
   { path: '/teams', name: 'teams', component: () => import('../views/admin/TeamsView.vue'), meta: { requiresAuth: true, teamAdminPage: true } },
 
   // Docs routes
-  {
-    path: '/docs/new',
-    name: 'docNew',
-    component: () => import('../views/docs/DocsView.vue'),
-    meta: { requiresAuth: true },
-    props: { isNewDoc: true }
-  },
+  { path: '/docs/new', name: 'docNew', redirect: '/docs/home' },
   {
     path: '/docs',
     redirect: '/docs/home'
@@ -76,7 +71,7 @@ const routes = [
   { path: '/admin/datasets/add', name: 'adminDatasetsAdd', component: () => import('../views/admin/DatasetsAdd.vue'), meta: { requiresAuth: true, teamAdminPage: true } },
   { path: '/admin/datasets/shares', name: 'adminDatasetsShares', component: () => import('../views/admin/DatasetsSharesView.vue'), meta: { requiresAuth: true, teamAdminPage: true } },
   { path: '/admin/datasets/:id/edit', name: 'adminDatasetsEdit', component: () => import('../views/admin/DatasetsEdit.vue'), props: true, meta: { requiresAuth: true, teamAdminPage: true } },
-  { path: '/admin/users', name: 'users', component: () => import('../views/admin/UsersView.vue'), meta: { requiresAuth: true, adminPage: true } },
+  { path: '/admin/users', name: 'users', component: () => import('../views/admin/UsersView.vue'), meta: { requiresAuth: true, teamAdminPage: true } },
   { path: '/admin/users/add', name: 'usersAdd', component: () => import('../views/admin/UsersAdd.vue'), meta: { requiresAuth: true, teamAdminPage: true } },
   { path: '/admin/usersAdd', redirect: '/admin/users/add' },
   { path: '/admin/usersEdit/:email', name: 'usersEdit', component: () => import('../views/admin/UsersEdit.vue'), meta: { requiresAuth: true, teamAdminPage: true } },
@@ -200,6 +195,7 @@ router.beforeEach(async (to, from, next) => {
     'newTeam',
     'teams',
     'teamSettings',
+    'labSettings',
   ]);
   // Dev only: the Super admin can open the Users list to use "Log in as".
   if (import.meta.env.DEV) trialOperatorRoutes.delete('users');

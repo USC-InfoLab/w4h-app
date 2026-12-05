@@ -3,7 +3,7 @@
 Structural map of `w4h-app` for agents and humans. **Index only** — not feature docs.
 
 - Regenerate: `npm run index:ui`
-- Generated: 2026-11-29
+- Generated: 2026-12-04
 - Do not hand-edit the lists below; change code, then re-run the script.
 
 ## Orientation
@@ -41,8 +41,9 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 | `/userProfileEdit` | userProfileEdit | `views/UserProfileEdit.vue` | auth |
 | `/team/new` | newTeam | `views/NewTeamView.vue` | auth |
 | `/team/settings` | teamSettings | `views/TeamSettingsView.vue` | auth |
+| `/lab/settings` | labSettings | `views/LabSettingsView.vue` | auth, teamAdmin |
 | `/teams` | teams | `views/admin/TeamsView.vue` | auth, teamAdmin |
-| `/docs/new` | docNew | `views/docs/DocsView.vue` | auth |
+| `/docs/new` | docNew | `→ /docs/home` | — |
 | `/docs` | — | `→ /docs/home` | — |
 | `/docs/:slug` | docs | `views/docs/DocsView.vue` | auth |
 | `/admin/home` | adminHome | `views/admin/HomeView.vue` | auth, adminPage |
@@ -67,19 +68,20 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 | `/admin/datasets/add` | adminDatasetsAdd | `views/admin/DatasetsAdd.vue` | auth, teamAdmin |
 | `/admin/datasets/shares` | adminDatasetsShares | `views/admin/DatasetsSharesView.vue` | auth, teamAdmin |
 | `/admin/datasets/:id/edit` | adminDatasetsEdit | `views/admin/DatasetsEdit.vue` | auth, teamAdmin |
-| `/admin/users` | users | `views/admin/UsersView.vue` | auth, adminPage |
+| `/admin/users` | users | `views/admin/UsersView.vue` | auth, teamAdmin |
 | `/admin/users/add` | usersAdd | `views/admin/UsersAdd.vue` | auth, teamAdmin |
 | `/admin/usersAdd` | — | `→ /admin/users/add` | — |
 | `/admin/usersEdit/:email` | usersEdit | `views/admin/UsersEdit.vue` | auth, teamAdmin |
 | `/:pathMatch(.*)*` | not-found | `views/LoginView.vue` | guest |
 
-## Views (36)
+## Views (37)
 
 ### `src/views/`
 - AcceptInviteView.vue
 - ContributionDetailView.vue
 - ContributionsView.vue
 - HomeView.vue
+- LabSettingsView.vue
 - LoginView.vue
 - LoginWithCode.vue
 - NewTeamView.vue
@@ -117,13 +119,14 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 ### `src/views/docs/`
 - DocsView.vue
 
-## Components (54)
+## Components (61)
 
 ### `src/components/`
 - AboutModal.vue
 - AdminNavBar.vue
 - AiSecretKeyField.vue
 - ApiCredentialCard.vue
+- ChatAgentTurn.vue
 - CopyBox.vue
 - CopyCode.vue
 - DocsAddNewDoc.vue
@@ -149,17 +152,22 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 - UsageExportCard.vue
 - WhatsNewModal.vue
 
+### `src/components/audit/`
+- AuditLogPanel.vue
+
 ### `src/components/contributions/`
 - ContributionKindBadges.vue
 - ContributionRolesNote.vue
 
 ### `src/components/home/`
+- AdminLabHome.vue
 - DatasetCatalogCard.vue
 - ProjectAdminHome.vue
 - ProjectUserHome.vue
 - WelcomeNextSteps.vue
 
 ### `src/components/project/`
+- AskSqlCard.vue
 - CachedCohortSummary.vue
 - CategoryManager.vue
 - CategoryPicker.vue
@@ -172,10 +180,12 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 - ProjectDocsCard.vue
 - ProjectHomePanel.vue
 - ProjectHub.vue
+- ProjectIrbReportPanel.vue
 - ProjectRedcapCard.vue
 - ProjectReportsPanel.vue
 - ProjectUserPanel.vue
 - RunContributionDialog.vue
+- SignalProvenanceList.vue
 
 ### `src/components/richdoc/`
 - TableSizePicker.vue
@@ -183,12 +193,13 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 
 ### `src/components/viz/`
 - ChartCard.vue
+- ChatChart.vue
 - SignalExplorer.vue
 
 ## Supporting modules
 
 **Stores:** `stores/chat.js`, `stores/counter.js`, `stores/ui.js`, `stores/user.js`
 
-**Utils:** `utils/api.js`, `utils/browserCredentials.js`, `utils/cards.js`, `utils/chatMarkdown.js`, `utils/chatReply.js`, `utils/clientUsage.js`, `utils/contributionKinds.js`, `utils/defs.js`, `utils/docMedia.js`, `utils/docsHeadingId.js`, `utils/format.js`, `utils/fs.js`, `utils/importerSlugForDataset.js`, `utils/loginRemember.js`, `utils/pageCategories.js`, `utils/password-validator.js`, `utils/release.js`, `utils/roles.js`, `utils/toc.js`
+**Utils:** `utils/api.js`, `utils/browserCredentials.js`, `utils/cards.js`, `utils/chatMarkdown.js`, `utils/chatReply.js`, `utils/clientUsage.js`, `utils/contributionKinds.js`, `utils/defs.js`, `utils/docMedia.js`, `utils/docsHeadingId.js`, `utils/format.js`, `utils/fs.js`, `utils/importerDetect.js`, `utils/importerSlugForDataset.js`, `utils/loginRemember.js`, `utils/pageCategories.js`, `utils/password-validator.js`, `utils/projectAnalyses.js`, `utils/release.js`, `utils/roles.js`, `utils/toc.js`
 
-**Composables:** `composables/useDictation.js`, `composables/useDocsAudience.js`, `composables/useDocTypes.js`, `composables/useTeamContext.js`, `composables/useVgtTheme.js`
+**Composables:** `composables/useDictation.js`, `composables/useDocsAudience.js`, `composables/useDocTypes.js`, `composables/useProjectNav.js`, `composables/useTeamContext.js`, `composables/useVgtTheme.js`

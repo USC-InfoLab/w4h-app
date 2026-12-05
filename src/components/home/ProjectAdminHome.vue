@@ -3,11 +3,21 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { api, authHeaders } from '@/utils/api';
 import DatasetCatalogCard from '@/components/home/DatasetCatalogCard.vue';
 import WelcomeNextSteps from '@/components/home/WelcomeNextSteps.vue';
+import { storeToRefs } from 'pinia';
+import { useUserStore } from '@/stores/user';
 import {
-  adminNextStepCards,
+  getAdminNextStepCards,
   dismissAdminNextSteps,
   isAdminNextStepsDismissed,
 } from '@/components/home/nextStepCards';
+
+const userStore = useUserStore();
+const { user } = storeToRefs(userStore);
+const adminNextStepCards = computed(() =>
+  getAdminNextStepCards({
+    hasTeam: (user.value?.team_memberships || []).length > 0,
+  })
+);
 
 const props = defineProps({
   activeProjectId: { type: [String, Number], default: '' },
@@ -30,8 +40,7 @@ const kpiCards = computed(() => {
     { label: 'Members', value: k.members ?? '—', icon: 'bi bi-people' },
     { label: 'Projects', value: k.projects ?? '—', icon: 'bi bi-folder' },
     { label: 'Datasets', value: k.datasets ?? '—', icon: 'bi bi-database' },
-    { label: 'Shares out', value: k.shares_out ?? '—', icon: 'bi bi-box-arrow-up' },
-    { label: 'Shares in', value: k.shares_in ?? '—', icon: 'bi bi-box-arrow-in-down' },
+    { label: 'Analyses', value: k.analyses ?? '—', icon: 'bi bi-graph-up' },
   ];
 });
 
@@ -46,7 +55,7 @@ const attentionItems = computed(() => {
       linkLabel: 'Review users',
     },
     {
-      label: 'Projects without docs',
+      label: 'Projects not documented',
       value: a.projects_without_docs ?? 0,
       raise: (a.projects_without_docs ?? 0) > 0,
       to: { name: 'adminProjects' },
@@ -88,8 +97,8 @@ onMounted(refresh);
   <div>
     <WelcomeNextSteps
       v-if="showAdminNextSteps"
-      title="Welcome — Admin"
-      subtitle="Set up your trial in the app shell: your team, a project, and the people in it. Super admin does not do this for you."
+      title="Get started"
+      subtitle="Create a project, load your data, then analyze and document. Inviting people and extra teams are optional later."
       :cards="adminNextStepCards"
       dismissable
       @dismiss="hideAdminNextSteps"
@@ -97,21 +106,12 @@ onMounted(refresh);
     <div v-if="loadError" class="alert alert-danger">{{ loadError }}</div>
 
     <template v-if="snapshot">
-      <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
-        <div>
-          <h5 class="mb-0">Project overview</h5>
-          <p class="text-muted small mb-0">
-            Snapshot for your current project. Use
-            <strong>Project</strong> in the nav to manage members and dataset declarations.
-            Ingest tables from Contributions. If the chat icon is in the nav, use it when chat is configured.
-          </p>
-        </div>
-        <router-link
-          :to="{ name: 'docs', params: { slug: 'whats-new' } }"
-          class="btn btn-sm btn-outline-secondary flex-shrink-0"
-        >
-          <i class="bi bi-stars me-1"></i>What's New
-        </router-link>
+      <div class="mb-3">
+        <h5 class="mb-0">Project overview</h5>
+        <p class="text-muted small mb-0">
+          Snapshot for your current project. Use
+          <strong>Project</strong> in the nav to manage members and datasets.
+        </p>
       </div>
 
       <div v-if="snapshot.note" class="alert alert-warning py-2">{{ snapshot.note }}</div>

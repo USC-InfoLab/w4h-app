@@ -6,6 +6,7 @@
           class="navbar-brand"
           :to="{ name: 'home' }"
           aria-label="W4H home"
+          @click="onBrandNavigate"
         >
           <img class="app-icon" src="/w4h-mark.svg" alt="" />
           <span class="brand-text d-none d-md-inline">W4H</span>
@@ -28,12 +29,12 @@
       </button>
 
       <div ref="collapseEl" class="collapse navbar-collapse" id="navbarCollapse">
-        <!-- Inside a project the bar shows that project's sections; icons only when they don't all fit. -->
+        <!-- Same icon rail in and out of a project (labels only in the collapsed mobile menu). -->
         <ul
           v-if="effectiveProjectNav"
           ref="tabsEl"
           class="navbar-nav project-tabs"
-          :class="{ 'nav-icons-only': compactTabs }"
+          :class="{ 'nav-icons-only': iconRail }"
           aria-label="Project sections"
         >
           <li v-for="item in effectiveProjectNav.items" :key="item.id" class="nav-item">
@@ -43,21 +44,28 @@
               :class="{ active: effectiveProjectNav.section === item.id }"
               :aria-label="item.label"
               :aria-current="effectiveProjectNav.section === item.id ? 'page' : undefined"
-              v-tooltip.bottom="compactTabs ? item.label : ''"
+              v-tooltip.bottom="iconRail ? item.label : ''"
             >
               <i :class="item.icon" aria-hidden="true"></i>
               <span class="nav-link-label" :data-text="item.label">{{ item.label }}</span>
             </RouterLink>
           </li>
         </ul>
-        <ul v-else ref="tabsEl" class="navbar-nav project-tabs" :class="{ 'nav-icons-only': compactTabs }">
+        <ul
+          v-else
+          ref="tabsEl"
+          class="navbar-nav project-tabs"
+          :class="{ 'nav-icons-only': iconRail }"
+          aria-label="App sections"
+        >
           <li v-for="item in visibleNavItems" :key="item.key" class="nav-item">
             <RouterLink
               :to="item.to"
               class="nav-link nav-link-compact"
               :class="{ active: item.active }"
               :aria-label="item.label"
-              v-tooltip.bottom="compactTabs ? item.label : ''"
+              :aria-current="item.active ? 'page' : undefined"
+              v-tooltip.bottom="iconRail ? item.label : ''"
             >
               <i :class="item.icon" aria-hidden="true"></i>
               <span class="nav-link-label" :data-text="item.label">{{ item.label }}</span>
@@ -67,19 +75,19 @@
 
         <div ref="trailingEl" class="nav-trailing ms-md-auto mt-2 mt-md-0 d-flex align-items-center gap-1">
           <RouterLink
-            v-if="effectiveProjectNav"
             :to="{ name: 'docs', params: { slug: 'home' } }"
             class="nav-chat-btn"
-            :class="{ 'nav-chat-btn--open': isHelpActive }"
+            :class="{ 'nav-chat-btn--page': isHelpActive }"
             v-tooltip.bottom="'Help'"
             aria-label="Help"
+            :aria-current="isHelpActive ? 'page' : undefined"
           >
             <i class="bi bi-question-circle" aria-hidden="true"></i>
           </RouterLink>
           <button
             type="button"
             class="nav-chat-btn"
-            :class="{ 'nav-chat-btn--open': chatStore.open }"
+            :class="{ 'nav-chat-btn--panel': chatStore.open }"
             v-tooltip.bottom="'PHI-safe AI chat (⌘J)'"
             aria-label="PHI-safe AI chat"
             :aria-pressed="chatStore.open"
@@ -87,7 +95,7 @@
           >
             <i
               class="bi"
-              :class="chatStore.open ? 'bi-chat-fill' : 'bi-chat'"
+              :class="chatStore.open ? 'bi-chat-square-fill' : 'bi-chat-square'"
               aria-hidden="true"
             ></i>
           </button>
@@ -153,7 +161,11 @@
     </div>
   </nav>
 
-  <AboutModal :open="showAbout" @close="showAbout = false" />
+  <AboutModal
+    :open="showAbout"
+    @close="showAbout = false"
+    @report-issue="onAboutReportIssue"
+  />
   <ReportIssueModal :open="showReportIssue" @close="showReportIssue = false" />
 </template>
 
@@ -168,7 +180,7 @@ import AboutModal from '@/components/AboutModal.vue';
 import ReportIssueModal from '@/components/ReportIssueModal.vue';
 import TeamProjectSwitcher from '@/components/TeamProjectSwitcher.vue';
 import { clearUsageSessionFlags } from '@/utils/clientUsage';
-import { isScopedTeamAdmin } from '@/utils/roles';
+import { canManageTeam, isScopedTeamAdmin } from '@/utils/roles';
 import { useTeamContext } from '@/composables/useTeamContext';
 import { useChatStore } from '@/stores/chat';
 import { useProjectNav } from '@/composables/useProjectNav';
@@ -185,11 +197,23 @@ const {
   isActiveProjectAdmin,
   activeProjectId,
   activeProject,
+  clearActiveProject,
 } = useTeamContext();
 
 const navEl = ref(null);
 const showAbout = ref(false);
 const showReportIssue = ref(false);
+
+function onAboutReportIssue() {
+  showAbout.value = false;
+  showReportIssue.value = true;
+}
+
+/** App home = no project selected (Datasets / Contributions bar). Does not wipe last_project_id. */
+function onBrandNavigate() {
+  clearActiveProject();
+  clearLastProjectNav();
+}
 
 const navbarColorClass = computed(() => (uiStore.darkMode ? 'w4h-dark-nav' : 'w4h-nav'));
 
@@ -211,36 +235,104 @@ const isDatasetsActive = computed(() =>
   route.name === 'adminDatasetsShares'
 );
 
-const navItems = computed(() => [
-  {
-    key: 'datasets',
-    label: 'Datasets',
-    icon: 'bi bi-database',
-    to: { name: 'adminDatasets' },
-    active: isDatasetsActive.value,
-    show: true,
-  },
-  {
-    key: 'contributions',
-    label: 'Contributions',
-    icon: 'bi bi-box-seam',
-    to: { name: 'contributions' },
-    active: isContributionsActive.value,
-    show: true,
-  },
-  {
-    key: 'help',
-    label: 'Help',
-    icon: 'bi bi-question-circle',
-    to: { name: 'docs', params: { slug: 'home' } },
-    active: isHelpActive.value,
-    show: true,
-  },
-]);
+const isProjectsActive = computed(() =>
+  route.name === 'adminProjects' ||
+  route.name === 'adminProjectsAdd' ||
+  route.name === 'projects'
+);
+const isPeopleActive = computed(() =>
+  route.name === 'users' ||
+  route.name === 'usersAdd' ||
+  route.name === 'usersEdit'
+);
+const isAppHomeActive = computed(() => route.name === 'home');
+const isLabSettingsActive = computed(() => route.name === 'labSettings');
+
+const { projectNav, lastProjectNav, clearLastProjectNav } = useProjectNav();
+const inProjectChrome = computed(() => {
+  if (projectNav.value) return true;
+  if (isHelpActive.value && activeProjectId.value && lastProjectNav.value) return true;
+  return false;
+});
+const isTeamAdminShell = computed(
+  () => canManageTeam(user.value?.role, user.value?.caps) && !inProjectChrome.value
+);
+
+const navItems = computed(() => {
+  if (isTeamAdminShell.value) {
+    return [
+      {
+        key: 'home',
+        label: 'Home',
+        icon: 'bi bi-house',
+        to: { name: 'home' },
+        active: isAppHomeActive.value,
+        show: true,
+      },
+      {
+        key: 'projects',
+        label: 'Projects',
+        icon: 'bi bi-folder',
+        to: { name: 'adminProjects' },
+        active: isProjectsActive.value,
+        show: true,
+      },
+      {
+        key: 'datasets',
+        label: 'Datasets',
+        icon: 'bi bi-database',
+        to: { name: 'adminDatasets' },
+        active: isDatasetsActive.value,
+        show: true,
+      },
+      {
+        key: 'people',
+        label: 'People',
+        icon: 'bi bi-people',
+        to: { name: 'users' },
+        active: isPeopleActive.value,
+        show: true,
+      },
+      {
+        key: 'lab',
+        label: 'Lab settings',
+        icon: 'bi bi-building',
+        to: { name: 'labSettings' },
+        active: isLabSettingsActive.value,
+        show: true,
+      },
+      {
+        key: 'contributions',
+        label: 'Contributions',
+        icon: 'bi bi-box-seam',
+        to: { name: 'contributions' },
+        active: isContributionsActive.value,
+        show: true,
+      },
+    ];
+  }
+  return [
+    {
+      key: 'datasets',
+      label: 'Datasets',
+      icon: 'bi bi-database',
+      to: { name: 'adminDatasets' },
+      active: isDatasetsActive.value,
+      show: true,
+    },
+    {
+      key: 'contributions',
+      label: 'Contributions',
+      icon: 'bi bi-box-seam',
+      to: { name: 'contributions' },
+      active: isContributionsActive.value,
+      show: true,
+    },
+  ];
+});
 
 const visibleNavItems = computed(() => navItems.value.filter((item) => item.show));
 
-const { projectNav, lastProjectNav } = useProjectNav();
 // On Help, keep the project section tabs (no section active — Help icon is).
 const effectiveProjectNav = computed(() => {
   if (projectNav.value) return projectNav.value;
@@ -252,9 +344,8 @@ const effectiveProjectNav = computed(() => {
 const collapseEl = ref(null);
 const tabsEl = ref(null);
 const trailingEl = ref(null);
-const compactTabs = ref(false);
-// Width the tabs need with labels, measured while they are shown.
-let fullTabsWidth = 0;
+/** Desktop: icon rail (same in Admin home and project). Mobile collapse: show labels. */
+const iconRail = ref(true);
 let resizeObserver = null;
 
 function projectTabTo(id) {
@@ -272,34 +363,13 @@ function projectTabTo(id) {
 }
 
 function fitProjectTabs() {
-  const collapse = collapseEl.value;
-  const tabs = tabsEl.value;
-  // Below md the bar collapses into a vertical menu, where labels always fit.
-  if (!collapse || !tabs || window.innerWidth < 768) {
-    compactTabs.value = false;
-    return;
-  }
-  const available = collapse.clientWidth - (trailingEl.value?.offsetWidth || 0) - 16;
-  if (!compactTabs.value) {
-    fullTabsWidth = tabs.scrollWidth;
-    if (fullTabsWidth > available) compactTabs.value = true;
-  } else if (available >= fullTabsWidth) {
-    compactTabs.value = false;
-  }
+  // Below md the bar collapses into a vertical menu — show text labels there.
+  iconRail.value = window.innerWidth >= 768;
 }
-
-// Different links (entering or leaving a project, Audit/Settings appearing): measure again with labels.
-watch(
-  () => (effectiveProjectNav.value ? effectiveProjectNav.value.items : visibleNavItems.value).map((i) => i.label).join('|'),
-  () => {
-    compactTabs.value = false;
-    fullTabsWidth = 0;
-    nextTick(fitProjectTabs);
-  }
-);
 
 watch(isActiveProjectAdmin, (admin) => {
   if (admin) return;
+  if (canManageTeam(user.value?.role, user.value?.caps)) return;
   const memberBlocked = new Set([
     'adminTeams',
     'users',
@@ -319,6 +389,7 @@ watch(isActiveProjectAdmin, (admin) => {
 });
 
 onMounted(() => {
+  fitProjectTabs();
   if (typeof ResizeObserver !== 'undefined' && collapseEl.value) {
     resizeObserver = new ResizeObserver(() => fitProjectTabs());
     resizeObserver.observe(collapseEl.value);
@@ -445,16 +516,35 @@ function onSignOutClick() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  position: relative;
   width: 2rem;
   height: 2rem;
   padding: 0;
   border: 0;
-  border-radius: 0.35rem;
+  border-radius: 0;
   background: transparent !important;
   color: #ffffff;
   font-size: 1.15rem;
   line-height: 1;
   cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+
+.nav-chat-btn:hover {
+  opacity: 1;
+}
+
+.nav-chat-btn--page {
+  border-bottom-color: #ffffff;
+}
+
+.nav-chat-btn--panel {
+  border-bottom-color: transparent;
+}
+
+a.nav-chat-btn {
+  color: #ffffff !important;
+  text-decoration: none;
 }
 
 .project-tabs {

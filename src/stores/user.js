@@ -36,6 +36,9 @@ export const useUserStore = defineStore('user', () => {
         : (Array.isArray(user.value?.team_memberships) ? user.value.team_memberships : []),
       // Server-issued capability split (platform_admin vs team_admin)
       caps: newuser.caps && typeof newuser.caps === 'object' ? newuser.caps : null,
+      labs: Array.isArray(newuser.labs)
+        ? newuser.labs
+        : (Array.isArray(user.value?.labs) ? user.value.labs : []),
       firstTimeLogin: nextFirstTime,
       // Server-stored UI preferences (e.g. last_project_id).
       preferences:

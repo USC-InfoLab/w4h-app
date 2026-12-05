@@ -1,10 +1,9 @@
 import { importerForDatasetName } from './importerDetect';
 
 /**
- * Pick the importer Run import… preselects for a dataset: the one that last
- * loaded it (API `last_importer_slug`), else a word in the dataset name that an
- * importer declares in its contribution.yaml `keywords`, else the ADR-016
- * Fitbit / ICDE sample pairs.
+ * Pick the importer Run import… / Select importer… preselects for a dataset: the
+ * one that last loaded it (API `last_importer_slug`), else a word in the dataset
+ * name that an importer declares in its contribution.yaml `keywords`.
  */
 export function importerSlugForDataset(dataset, contributions) {
   if (!dataset || !contributions?.length) return null;
@@ -18,19 +17,7 @@ export function importerSlugForDataset(dataset, contributions) {
   ) {
     return last;
   }
-  const byKeyword = importerForDatasetName(dataset, contributions);
-  if (byKeyword) return byKeyword;
-  const haystack = [dataset.name, dataset.id, dataset.description]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-  if (haystack.includes('icde')) {
-    return contributions.find((c) => c.slug.includes('icde'))?.slug || null;
-  }
-  if (haystack.includes('fitbit')) {
-    return contributions.find((c) => c.slug.includes('fitbit'))?.slug || null;
-  }
-  return null;
+  return importerForDatasetName(dataset, contributions) || null;
 }
 
 /**

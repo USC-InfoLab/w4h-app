@@ -7,6 +7,7 @@ import CohortLineChart from '@/components/project/CohortLineChart.vue';
 const props = defineProps({
   datasetId: { type: String, default: '' },
   loaded: { type: Boolean, default: false },
+  embedded: { type: Boolean, default: false },
 });
 
 const setup = ref(null);
@@ -199,8 +200,8 @@ async function runComparison() {
 </script>
 
 <template>
-  <div class="border rounded p-3 mb-3">
-    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">
+  <div :class="embedded ? '' : 'border rounded p-3 mb-3'">
+    <div v-if="!embedded" class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">
       <div>
         <h6 class="mb-1">Cohort comparison</h6>
         <p class="small text-muted mb-0">

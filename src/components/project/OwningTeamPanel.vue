@@ -181,6 +181,7 @@ import { storeToRefs } from 'pinia';
 import { api, authHeaders } from '@/utils/api';
 import { isSuperAdmin, TEAM_MEMBER_ROLES } from '@/utils/roles';
 import { useUserStore } from '@/stores/user';
+import { useTeamContext } from '@/composables/useTeamContext';
 
 const NEW_TEAM = '__new__';
 
@@ -204,8 +205,12 @@ const hidden = computed(() => {
   if (!props.teamId) return true;
   return omit.value;
 });
+const { labs, activeLabId, labIdForTeam } = useTeamContext();
+// A new team goes in the project's lab, and only that lab's Admins create one.
+const projectLabId = computed(() => labIdForTeam(props.teamId) || activeLabId.value || '');
 const canCreateTeam = computed(
-  () => !isSuperAdmin(user.value?.role) && !!user.value?.caps?.can_create_teams
+  () => !isSuperAdmin(user.value?.role)
+    && labs.value.some((l) => l.id === projectLabId.value && l.isAdmin)
 );
 const assignableTeams = ref([]);
 const assignTeamId = ref('');
@@ -355,7 +360,11 @@ async function onAssign() {
       if (!newTeamName.value) {
         throw new Error('Name the project first — the new team uses the same name.');
       }
-      const teamRes = await api.post('teams', { name: newTeamName.value }, authHeaders());
+      const teamRes = await api.post(
+        'teams',
+        { name: newTeamName.value, lab_id: projectLabId.value || undefined },
+        authHeaders()
+      );
       nextTeamId = teamRes.data?.id;
       if (!nextTeamId) throw new Error('Team was created but no id was returned.');
       const session = await api.get('users/me/session', authHeaders());

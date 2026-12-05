@@ -27,7 +27,7 @@
         <img class="login-mark mx-auto d-block mt-2" src="/w4h-light.svg" :alt="`${APP_NAME} logo`" />
         <h2 class="text-center mt-3">Create your account</h2>
         <p class="text-muted text-center small mb-3">
-          You become the Admin of a new team. W4H also creates a separate Super admin account
+          You become the Admin of a new lab. W4H also creates a separate Super admin account
           for recovery and shows its password once on the next screen.
         </p>
 
@@ -384,7 +384,11 @@ import { api } from '../utils/api';
 import { validatePassword, PASSWORD_REQUIREMENTS } from '@/utils/password-validator';
 import { APP_NAME } from '@/utils/defs';
 import { readLastLoginEmail, rememberLoginEmail } from '@/utils/loginRemember';
-import { getLoginCredential, storeLoginCredential } from '@/utils/browserCredentials';
+import {
+  getLoginCredential,
+  lookupDevLoginPassword,
+  storeLoginCredential,
+} from '@/utils/browserCredentials';
 import CopyBox from '@/components/CopyBox.vue';
 import GuestAuthLayout from '@/components/GuestAuthLayout.vue';
 import { useRouter } from 'vue-router';
@@ -907,7 +911,7 @@ function initialLoginFields() {
       return { email: devEmail, password: String(import.meta.env.VITE_DEV_LOGIN_PASSWORD || '') };
     }
   }
-  return { email: lastEmail, password: '' };
+  return { email: lastEmail, password: lookupDevLoginPassword(lastEmail) };
 }
 
 const seeded = initialLoginFields();
@@ -932,6 +936,14 @@ function onEmailInput() {
     password.value = '';
     passwordFilledFor = '';
   }
+  // DEV: each email keeps its own password — switching account restores that one.
+  if (!password.value) {
+    const remembered = lookupDevLoginPassword(email.value);
+    if (remembered) {
+      password.value = remembered;
+      passwordFilledFor = email.value;
+    }
+  }
 }
 
 function onPasswordInput(event) {
@@ -954,7 +966,6 @@ function onLoginAutofill(event) {
 async function hydrateLoginFields() {
   syncLoginFromDom();
   if (!password.value) {
-    // Use a saved credential only as a matching email + password pair.
     const saved = await getLoginCredential();
     if (saved?.password && (!email.value || sameEmail(saved.email, email.value))) {
       if (!email.value) email.value = saved.email;
@@ -963,6 +974,13 @@ async function hydrateLoginFields() {
     }
   }
   if (!email.value) email.value = initialLoginFields().email;
+  if (!password.value) {
+    const remembered = lookupDevLoginPassword(email.value);
+    if (remembered) {
+      password.value = remembered;
+      passwordFilledFor = email.value;
+    }
+  }
   if (!password.value) {
     const again = initialLoginFields();
     if (again.password && sameEmail(again.email, email.value)) {

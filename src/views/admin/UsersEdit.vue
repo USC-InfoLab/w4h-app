@@ -43,7 +43,7 @@
           <div v-if="needsTeam" class="mb-3">
             <label class="form-label">Team memberships</label>
             <div v-if="awaitingFirstTeam" class="alert alert-info py-2 small">
-              Approved Admin — no team yet. They create their own team on first sign-in, so there is
+              Approved Admin — no lab yet. They name their own lab on first sign-in, so there is
               nothing to assign here.
             </div>
             <div v-for="(row, idx) in user.teams" :key="idx" class="row g-2 align-items-center mb-2">

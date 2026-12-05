@@ -1,5 +1,7 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
+import { api, authHeaders } from '@/utils/api';
+import { visibleProjectAnalyses } from '@/utils/projectAnalyses';
 
 const props = defineProps({
   form: { type: Object, required: true },
@@ -13,6 +15,29 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['go-section']);
+
+const analyses = ref([]);
+const analysesLoading = ref(false);
+
+async function loadAnalyses() {
+  const id = props.form?.id ? String(props.form.id) : '';
+  if (!id || !props.isParticipant) {
+    analyses.value = [];
+    return;
+  }
+  analysesLoading.value = true;
+  try {
+    const res = await api.get(`/projects/${encodeURIComponent(id)}/analyses`, authHeaders());
+    analyses.value = visibleProjectAnalyses(res.data?.items);
+  } catch {
+    analyses.value = [];
+  } finally {
+    analysesLoading.value = false;
+  }
+}
+
+onMounted(loadAnalyses);
+watch(() => [props.form?.id, props.isParticipant], loadAnalyses);
 
 function isLoaded(row) {
   return Number(row?.physical_table_count ?? row?.table_count ?? 0) > 0;
@@ -43,6 +68,12 @@ const indicators = computed(() => [
     value: String(memberCount.value),
     label: memberCount.value === 1 ? 'person' : 'people',
   },
+  ...(props.isParticipant
+    ? [{
+        value: String(analyses.value.length),
+        label: analyses.value.length === 1 ? 'analysis' : 'analyses',
+      }]
+    : []),
 ]);
 
 const nextSteps = computed(() => {
@@ -60,7 +91,7 @@ const nextSteps = computed(() => {
     steps.push({
       title: 'Load tables',
       text: props.canManage
-        ? `${needsIngest.value.length === 1 ? 'One dataset still needs ingest' : `${needsIngest.value.length} datasets still need ingest`}. Open it and choose Select importer…`
+        ? `${needsIngest.value.length === 1 ? 'One dataset still needs ingest' : `${needsIngest.value.length} datasets still need ingest`}. Open it and choose Import…`
         : 'Some linked datasets have no tables yet. Ask an Admin to load them.',
       section: 'overview',
       label: 'Open project datasets',
@@ -77,15 +108,15 @@ const nextSteps = computed(() => {
   if (props.isParticipant) {
     steps.push({
       title: 'Project analytics',
-      text: loadedCount.value
-        ? 'Explore signals and cohort summaries on loaded tables.'
-        : 'Analytics fills in after tables are loaded.',
+      text: analyses.value.length
+        ? `${analyses.value.length === 1 ? 'One analysis is' : `${analyses.value.length} analyses are`} on this project. Open the tab to run or add more.`
+        : 'Add analyses this project uses (Explore signals, wear, reports, catalog jobs).',
       section: 'analytics',
       label: 'Open project analytics',
     });
     steps.push({
       title: 'Project documentation',
-      text: 'Project-private pages for protocol, notes, and working docs.',
+      text: 'Protocol, notes, and working docs for this study — alongside analytics and notebooks.',
       section: 'docs',
       label: 'Open project documentation',
     });
@@ -128,6 +159,44 @@ const nextSteps = computed(() => {
           <span class="project-home-indicator__label">{{ item.label }}</span>
         </span>
       </div>
+    </div>
+
+    <div v-if="isParticipant" class="mb-3">
+      <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+        <h6 class="mb-0">Analyses</h6>
+        <button
+          v-if="canManage"
+          type="button"
+          class="btn btn-sm btn-outline-primary"
+          @click="emit('go-section', 'analytics')"
+        >
+          Manage on Analytics
+        </button>
+      </div>
+      <p v-if="analysesLoading" class="small text-muted mb-0">Loading analyses…</p>
+      <ul v-else-if="analyses.length" class="list-group">
+        <li
+          v-for="item in analyses"
+          :key="item.key"
+          class="list-group-item d-flex justify-content-between align-items-start gap-2"
+        >
+          <div class="min-w-0">
+            <div class="fw-semibold">{{ item.title }}</div>
+            <div v-if="item.summary" class="small text-muted">{{ item.summary }}</div>
+          </div>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-primary flex-shrink-0"
+            @click="emit('go-section', 'analytics')"
+          >
+            Open
+          </button>
+        </li>
+      </ul>
+      <p v-else class="small text-muted mb-0">
+        None yet.
+        <template v-if="canManage">Add them on Analytics.</template>
+      </p>
     </div>
 
     <h6 class="mb-2">What to do</h6>

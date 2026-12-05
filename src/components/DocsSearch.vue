@@ -1,64 +1,67 @@
 <template>
-  <div class="px-3 pt-2 pb-3">
-    <div class="input-group mb-4">
-      <span class="input-group-text"><i class="bi bi-search"></i></span>
-      <input type="text" class="form-control" placeholder="Search by title or content..." v-model="searchTerm" />
+  <div class="docs-search px-3 pt-3 pb-4">
+    <div class="docs-search-field mb-3">
+      <i class="bi bi-search docs-search-field__icon" aria-hidden="true"></i>
+      <input
+        type="search"
+        class="form-control docs-search-field__input"
+        placeholder="Search Help by title or content…"
+        v-model="searchTerm"
+        aria-label="Search Help"
+        autofocus
+      />
     </div>
 
-    <small>{{ filteredDocs.length }} results</small>
+    <p v-if="!searchTerm.trim()" class="text-muted small mb-0">
+      Type to search guides, FAQs, and release notes.
+    </p>
+    <p v-else-if="isSearching" class="text-muted small mb-0">Searching…</p>
+    <p v-else class="docs-search-count text-muted small mb-2">
+      {{ filteredDocs.length }}
+      {{ filteredDocs.length === 1 ? 'result' : 'results' }}
+    </p>
 
-    <ul class="list-group">
-
-      <!-- Loading / searching -->
-      <li v-if="isSearching" class="list-group-item text-center text-muted">
-        Searching…
-      </li>
-
-      <!-- Results -->
-      <li v-for="doc in filteredDocs" :key="doc.slug"
-        class="list-group-item d-flex justify-content-between align-items-center p-3">
-        <div class="me-3 w-100">
-          <div class="d-flex align-items-center mb-1">
-            <h5 class="mb-0 text-primary">{{ doc.title }}</h5>
-            <span
-              class="badge rounded-pill bg-info-subtle text-info-emphasis border border-info-subtle ms-2 px-2 py-1 small">
-              <i class="bi bi-info-circle me-1"></i>
-              {{ doc.doc_type || 'general' }}
-            </span>
-          </div>
-
-          <div v-if="doc.snippet" class="mb-1 text-muted small">
-            <span v-html="'...' + cleanSnippet(doc.snippet) + '...'"></span>
-          </div>
-
-          <div class="text-muted" style="font-size: 0.75rem;">
-            Updated {{ new Date(doc.updated_at).toLocaleDateString() }}
-          </div>
-        </div>
-
+    <ul v-if="filteredDocs.length" class="docs-search-list list-unstyled mb-0">
+      <li v-for="doc in filteredDocs" :key="doc.slug">
         <RouterLink
           :to="{ name: 'docs', params: { slug: doc.slug }, hash: '#top' }"
-          class="btn btn-sm btn-outline-primary d-flex align-items-center flex-shrink-0"
+          class="docs-search-hit"
         >
-          View
+          <div class="docs-search-hit__meta">
+            <span class="docs-type-pill">{{ typeLabel(doc.doc_type) }}</span>
+            <span v-if="doc.updated_at" class="docs-search-hit__date">
+              {{ formatDate(doc.updated_at) }}
+            </span>
+          </div>
+          <div class="docs-search-hit__title">{{ doc.title }}</div>
+          <div
+            v-if="doc.snippet"
+            class="docs-search-hit__snippet"
+            v-html="'…' + cleanSnippet(doc.snippet) + '…'"
+          />
         </RouterLink>
       </li>
-
     </ul>
+
+    <p
+      v-else-if="searchTerm.trim() && !isSearching"
+      class="text-muted small mb-0"
+    >
+      No matches. Try another phrase, or turn on
+      <strong>Show developer docs</strong> in the menu for ADRs and MVP notes.
+    </p>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { api, authHeaders } from '../utils/api';
 import { useDocsAudience } from '@/composables/useDocsAudience';
+import { useDocTypes } from '@/composables/useDocTypes';
 
 const { showDeveloperDocs, isDeveloperDoc } = useDocsAudience();
+const { formatDocTypeLabel } = useDocTypes();
 
-// --- Debounce Helper Function ---
-// This function takes a function and a delay, and returns a new function
-// that executes the original function only after the specified delay has passed
-// without any new calls.
 const debounce = (fn, delay) => {
   let timeoutId;
   return function (...args) {
@@ -73,39 +76,39 @@ function cleanSnippet(text) {
   if (!text) return '';
 
   return text
-    // 1. Remove complete and unclosed curly brace attributes: {target="...
-    .replace(/\{[^}]+\}/g, '') // Complete: {attr}
-    .replace(/\{[^}\s]*/g, '')  // Unclosed/Cut-off: {target="...
-
-    // 2. Remove standard Markdown links: [Label](url) -> Label
+    .replace(/\{[^}]+\}/g, '')
+    .replace(/\{[^}\s]*/g, '')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    
-    // 3. Remove cut-off Markdown links: [Label](http... -> Label
     .replace(/\[([^\]]+)\]\([^)\s]*/g, '$1')
-    
-    // 4. Remove any stray brackets [ or ] left over
     .replace(/\[/g, '')
     .replace(/\]/g, '')
-    
-    // 5. Remove structural MD (#, ##, **, _, `) but keep <b> tags
-    // This lookahead ensures we don't accidentally match the 'b' in <b>
     .replace(/(?<!<|\/)[#*`_~]+(?![^<>]*>)/g, '')
-    
-    // 6. Consolidate whitespace and trim
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-// --- Search & list state ---
+function typeLabel(docType) {
+  if (!docType) return 'General';
+  return formatDocTypeLabel(docType);
+}
+
+function formatDate(value) {
+  try {
+    return new Date(value).toLocaleDateString(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+  } catch {
+    return '';
+  }
+}
+
 const searchTerm = ref('');
-const allDocs = ref([]);       // Full list from backend
-const filteredDocs = ref([]);  // List shown in search results
+const filteredDocs = ref([]);
 const isSearching = ref(false);
 
-// --- API Search Function ---
-// This is the core logic that makes the API call.
 async function performSearch(q) {
-  // 🎯 CHANGE 1: If query is empty, clear results and stop
   if (!q) {
     filteredDocs.value = [];
     isSearching.value = false;
@@ -118,52 +121,21 @@ async function performSearch(q) {
       `/docs/search?term=${encodeURIComponent(q)}${showDeveloperDocs.value ? '&include_dev=1' : ''}`,
       authHeaders()
     );
-    // Filter here too, so an API that ignores include_dev still hides dev docs.
     const rows = Array.isArray(res.data) ? res.data : [];
     filteredDocs.value = showDeveloperDocs.value ? rows : rows.filter((d) => !isDeveloperDoc(d));
   } catch (err) {
     console.error('Search failed:', err);
+    filteredDocs.value = [];
   } finally {
     isSearching.value = false;
   }
 }
 
-// async function performSearch(q) {
-//   if (!q) {
-//     filteredDocs.value = allDocs.value;
-//     return;
-//   }
-
-//   isSearching.value = true;
-
-//   try {
-//     console.log('Searching docs for:', q);
-//     const res = await api.get(
-//       `/docs/search?term=${encodeURIComponent(q)}`,
-//       authHeaders()
-//     );
-//     filteredDocs.value = res.data;
-//   } catch (err) {
-//     console.error('Search failed:', err);
-//   } finally {
-//     isSearching.value = false;
-//   }
-// }
-
-// Wrap the API function in the debounce utility (e.g., 300ms delay)
 const debouncedSearch = debounce(performSearch, 300);
-
-// --- Live search watcher ---
-// watch(searchTerm, (val) => {
-//   const q = val.trim();
-//   debouncedSearch(q); // Call the debounced function instead of the original
-// });
 
 watch(searchTerm, (val) => {
   const q = val.trim();
-  
   if (!q) {
-    // 🎯 Clear immediately without waiting for debounce
     filteredDocs.value = [];
     isSearching.value = false;
   } else {
@@ -175,74 +147,100 @@ watch(showDeveloperDocs, () => {
   const q = searchTerm.value.trim();
   if (q) performSearch(q);
 });
-
-// 🎯 CHANGE 2: Don't show all docs on initial load
-async function fetchDocs() {
-  try {
-    const res = await api.get('/docs', authHeaders());
-    allDocs.value = res.data;
-    // filteredDocs.value = res.data; // <--- REMOVE OR COMMENT THIS LINE
-    filteredDocs.value = [];         // Initialize as empty
-  } catch (err) {
-    console.error('Failed to fetch documents:', err);
-  }
-}
-
-
-// // --- Fetch all docs on load ---
-// async function fetchDocs() {
-//   try {
-//     const res = await api.get('/docs', authHeaders());
-//     allDocs.value = res.data;
-//     filteredDocs.value = res.data; // initial view
-//   } catch (err) {
-//     console.error('Failed to fetch documents:', err);
-//   }
-// }
-
-// function formatSnippet(text) {
-//   if (!text) return '';
-
-//   return text
-//     // 1. Remove Markdown headers (###), bold/italic (**, _), and backticks (`)
-//     .replace(/[#*`_~]/g, '')
-//     // 2. Convert Markdown links [text](url) to just the "text"
-//     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-//     // 3. Remove Markdown images ![alt](url)
-//     .replace(/!\[([^\]]*)\]\([^)]+\)/g, '')
-//     // 4. Clean up any double spaces left over
-//     .replace(/\s+/g, ' ')
-//     .trim();
-// }
-
-onMounted(() => {
-  fetchDocs(); // Call this function on mount
-});
-
-// --- Existing helpers ---
-// function capitalizeType(type) {
-//   if (!type) return '';
-//   return type.charAt(0).toUpperCase() + type.slice(1);
-// }
-
 </script>
 
 <style scoped>
-/* Target the <b> tags inside the snippet to highlight matches */
-.text-muted :deep(b) {
+.docs-search-field {
+  position: relative;
+}
+
+.docs-search-field__icon {
+  position: absolute;
+  left: 0.85rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--bs-secondary-color);
+  pointer-events: none;
+}
+
+.docs-search-field__input {
+  padding-left: 2.35rem;
+  border-radius: 0.65rem;
+  min-height: 2.75rem;
+}
+
+.docs-search-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.docs-search-hit {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.65rem;
+  background: var(--bs-body-bg);
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.docs-search-hit:hover,
+.docs-search-hit:focus-visible {
+  border-color: color-mix(in srgb, var(--w4h-gold, #ffc72c) 55%, var(--bs-border-color));
+  background: var(--bs-tertiary-bg);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04);
+  outline: none;
+}
+
+.docs-search-hit__meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+
+.docs-search-hit__date {
+  font-size: 0.75rem;
+  color: var(--bs-secondary-color);
+}
+
+.docs-search-hit__title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.3;
   color: var(--bs-emphasis-color);
-  background-color: rgba(255, 193, 7, 0.2);
-  /* Very subtle yellow tint */
-  padding: 0 2px;
-  border-radius: 2px;
 }
 
-.list-group-item:hover {
-  background-color: var(--bs-tertiary-bg);
+.docs-search-hit__snippet {
+  margin-top: 0.35rem;
+  font-size: 0.875rem;
+  color: var(--bs-secondary-color);
+  line-height: 1.45;
 }
 
-.badge {
-  font-weight: 500;
-  letter-spacing: 0.02em;
+.docs-search-hit__snippet :deep(b) {
+  color: var(--bs-emphasis-color);
+  background-color: color-mix(in srgb, var(--w4h-gold, #ffc72c) 28%, transparent);
+  padding: 0 0.15rem;
+  border-radius: 0.2rem;
+  font-weight: 600;
+}
+
+/* Shared with DocsSidebarNav — category chip */
+.docs-type-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bs-secondary-color);
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
+  line-height: 1.4;
 }
 </style>

@@ -2,18 +2,14 @@
   <div class="card p-3">
     <h5 class="card-title mb-1">{{ heading }}</h5>
     <p v-if="showConfig" class="text-muted small mb-3">
-      Chat for this lab uses the <strong>team Anthropic key</strong> when one is saved (the lab pays Anthropic).
-      Otherwise every member draws <strong>platform credits</strong> until the monthly token quota is reached.
-      <template v-if="mode === 'config'">
-        This month’s usage is on
-        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="emit('go-usage')">Project people</button>.
-      </template>
+      Chat in this lab uses the <strong>lab’s Anthropic key</strong> when one is saved (the lab pays Anthropic).
+      Otherwise everyone in the lab draws <strong>platform credits</strong> until the monthly token quota is reached.
     </p>
     <p v-else class="text-muted small mb-3">
-      Usage includes every team member’s chat on this lab.
+      Usage includes chat on every team in this lab.
       <template v-if="canEdit">
-        Add or change the lab key in
-        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="emit('go-config')">Project settings</button>.
+        Change the lab key in
+        <RouterLink :to="{ name: 'labSettings' }">Lab settings</RouterLink>.
       </template>
     </p>
 
@@ -25,7 +21,7 @@
           <div>
             <div class="small text-muted text-uppercase fw-semibold">This month</div>
             <div v-if="usage.has_key">
-              Team key ({{ usage.key_prefix }}) ·
+              Lab key ({{ usage.key_prefix }}) ·
               <strong>{{ formatTokens(usage.team_key_used) }}</strong> tokens
               <span class="text-muted"> · not drawing platform credits</span>
             </div>
@@ -52,7 +48,7 @@
           <div class="progress-bar" :class="creditBarClass" :style="{ width: `${Math.min(100, creditPct ?? 0)}%` }" />
         </div>
         <p v-if="showConfig" class="small text-muted mb-0 mt-2">
-          Usage includes every team member’s chat on this lab.
+          Includes chat on every team in this lab.
         </p>
       </div>
 
@@ -64,8 +60,8 @@
             v-model:clear="form.clear_key"
             :has-key="!!settings?.has_key"
             :key-prefix="settings?.key_prefix || ''"
-            :disabled="!canEdit"
-            :clearable="canEdit"
+            :disabled="!canEditKey"
+            :clearable="canEditKey"
             label="Lab Anthropic API key"
             empty-help="Paste a key from the Anthropic Console. All members of this lab share it for chat. It is stored encrypted and never shown in full."
             saved-help="This lab key is encrypted. Remove deletes it so the lab uses platform credits."
@@ -82,7 +78,7 @@
             class="form-control"
             placeholder="Leave blank for platform default"
           />
-          <div class="form-text">Applies only while this lab uses platform credits, not a team key.</div>
+          <div class="form-text">Applies only while this lab uses platform credits, not its own key.</div>
         </div>
         <p v-else class="small text-muted">
           Platform-credit quota:
@@ -99,13 +95,34 @@
       </template>
 
       <template v-if="showUsage">
-        <h6 :class="showConfig ? 'mt-2' : 'mt-3'">By team member (this month)</h6>
-        <div v-if="!members.length" class="text-muted small">No members yet.</div>
+        <template v-if="usageTeams.length > 1">
+          <h6 :class="showConfig ? 'mt-2' : 'mt-3'">By team (this month)</h6>
+          <div class="table-responsive mb-3">
+            <table class="table table-sm align-middle mb-0">
+              <thead>
+                <tr>
+                  <th>Team</th>
+                  <th class="text-end">Calls</th>
+                  <th class="text-end">Tokens</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in usageTeams" :key="row.team_id">
+                  <td>{{ row.name }}</td>
+                  <td class="text-end">{{ row.calls }}</td>
+                  <td class="text-end">{{ formatTokens(row.tokens) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+        <h6 :class="showConfig || usageTeams.length > 1 ? 'mt-2' : 'mt-3'">By person (this month)</h6>
+        <div v-if="!members.length" class="text-muted small">No one yet.</div>
         <div v-else class="table-responsive">
           <table class="table table-sm align-middle mb-0">
             <thead>
               <tr>
-                <th>Member</th>
+                <th>Person</th>
                 <th>Role</th>
                 <th class="text-end">Calls</th>
                 <th class="text-end">Tokens</th>
@@ -137,7 +154,9 @@ import { useUserStore } from '@/stores/user';
 import AiSecretKeyField from '@/components/AiSecretKeyField.vue';
 
 const props = defineProps({
-  teamId: { type: String, required: true },
+  /** Lab whose AI settings to show (ADR-036). Without it, the team's lab is used. */
+  labId: { type: String, default: '' },
+  teamId: { type: String, default: '' },
   canEdit: { type: Boolean, default: false },
   mode: {
     type: String,
@@ -146,10 +165,15 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(['saved', 'go-config', 'go-usage']);
+const emit = defineEmits(['saved']);
+const settingsPath = computed(() =>
+  props.labId ? `ai/settings/lab/${props.labId}` : `ai/settings/team/${props.teamId}`
+);
 
 const userStore = useUserStore();
 const isSuper = computed(() => isSuperAdmin(userStore.user?.role));
+// The Super admin sets the quota; only the lab's Admins set its key (ADR-036).
+const canEditKey = computed(() => props.canEdit && !isSuper.value);
 const loading = ref(true);
 const saving = ref(false);
 const settings = ref(null);
@@ -167,6 +191,7 @@ const showConfig = computed(() => props.mode !== 'usage');
 const showUsage = computed(() => props.mode !== 'config');
 const heading = computed(() => (props.mode === 'usage' ? 'Chat usage this month' : 'PHI-safe AI chat'));
 const members = computed(() => usage.value?.members || []);
+const usageTeams = computed(() => usage.value?.teams || []);
 const credits = computed(() => usage.value?.platform_credits || { used: 0, limit: null, remaining: null });
 const creditPct = computed(() => {
   const limit = credits.value.limit;
@@ -198,7 +223,7 @@ function applyPayload(data) {
 async function load() {
   loading.value = true;
   try {
-    const res = await api.get(`ai/settings/team/${props.teamId}`, authHeaders());
+    const res = await api.get(settingsPath.value, authHeaders());
     applyPayload(res.data);
   } catch (e) {
     settings.value = null;
@@ -223,8 +248,8 @@ async function save() {
         ? null
         : Number(form.monthly_token_quota);
     }
-    await api.patch(`ai/settings/team/${props.teamId}`, payload, authHeaders());
-    const res = await api.get(`ai/settings/team/${props.teamId}`, authHeaders());
+    await api.patch(settingsPath.value, payload, authHeaders());
+    const res = await api.get(settingsPath.value, authHeaders());
     applyPayload(res.data);
     ok.value = true;
     message.value = 'AI settings saved.';
@@ -238,5 +263,5 @@ async function save() {
 }
 
 onMounted(load);
-watch(() => props.teamId, load);
+watch(settingsPath, load);
 </script>

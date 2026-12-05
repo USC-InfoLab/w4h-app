@@ -1,30 +1,33 @@
 <template>
   <main role="main" class="container-fluid">
-    <div class="row align-items-center g-2 mb-3">
-      <div class="col-12 col-md">
-        <label class="form-label small mb-1">Team</label>
-        <select v-model="teamFilter" class="form-select form-select-sm" style="max-width: 22rem;">
-          <option value="all">All teams</option>
-          <option v-if="isPlatformAdmin" value="none">No team (platform)</option>
+    <div class="d-flex align-items-center justify-content-between gap-3 mb-3">
+      <h5 class="mb-0">People</h5>
+      <div class="d-flex align-items-center gap-2">
+        <label class="visually-hidden" for="people-team-filter">Team</label>
+        <select
+          id="people-team-filter"
+          v-model="teamFilter"
+          class="form-select form-select-sm"
+          style="width: auto; max-width: 16rem;"
+        >
+          <option value="all">All</option>
+          <option v-if="isPlatformAdmin" value="none">No team</option>
           <option v-for="t in teamOptions" :key="t.id" :value="String(t.id)">
             {{ t.name }}
           </option>
         </select>
-        <div v-if="activeTeamName" class="form-text">
-          Active lab: <strong>{{ activeTeamName }}</strong>
-          <span v-if="activeTeamRoleLabel"> ({{ activeTeamRoleLabel }})</span>
-        </div>
-      </div>
-      <div v-if="canInvite" class="col-auto ms-md-auto align-self-end">
-        <button class="btn btn-sm btn-primary" @click="$router.push({ name: 'usersAdd' })">
-          <i class="bi bi-plus"></i> Invite User
+        <button
+          v-if="canInvite"
+          class="btn btn-sm btn-primary"
+          @click="$router.push({ name: 'usersAdd' })"
+        >
+          <i class="bi bi-plus"></i> Invite
         </button>
       </div>
     </div>
 
     <div v-if="!canInvite && !isPlatformAdmin" class="alert alert-secondary py-2 small">
       You are a User on the active team — inviting and editing users requires Admin on that team.
-      Switch labs with the team switcher next to <strong>W4H</strong>.
     </div>
 
     <div v-if="loading" class="text-center mt-5">
@@ -104,8 +107,6 @@ const router = useRouter();
 const userStore = useUserStore();
 const {
   activeTeamId,
-  activeTeamName,
-  activeTeamRoleLabel,
   isActiveTeamAdmin,
 } = useTeamContext();
 

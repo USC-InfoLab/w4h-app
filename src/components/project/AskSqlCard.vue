@@ -1,10 +1,11 @@
 <template>
   <!-- Ask in SQL (ADR-034 §5): runs as the project's read-only database role. -->
-  <div class="card p-3">
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+  <div :class="embedded ? '' : 'card p-3'">
+    <div v-if="!embedded" class="d-flex flex-wrap align-items-center gap-2 mb-2">
       <h6 class="mb-0">Ask in SQL</h6>
       <span class="small text-muted">Read-only · this project's datasets only · 15 s · 1,000 rows shown</span>
     </div>
+    <p v-else class="small text-muted mb-2">Read-only · this project's datasets only · 15 s · 1,000 rows shown</p>
 
     <div v-if="!loaded" class="small text-muted">Load tables on the Project datasets tab first.</div>
     <template v-else>
@@ -114,6 +115,7 @@ const props = defineProps({
   projectId: { type: String, required: true },
   datasetId: { type: String, default: '' },
   loaded: { type: Boolean, default: false },
+  embedded: { type: Boolean, default: false },
 });
 const emit = defineEmits(['saved']);
 

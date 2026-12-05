@@ -11,7 +11,16 @@
       :aria-label="triggerAria"
     >
       <span class="team-context-label">
-        <span v-if="showProjectPrefix" class="team-context-prefix">Project</span>
+        <img
+          v-if="showLabLogo"
+          :src="labLogoUrl"
+          class="team-context-lab-logo"
+          alt=""
+        />
+        <span
+          v-else-if="showLabWordmark"
+          class="team-context-prefix team-context-wordmark"
+        >{{ labWordmark }}</span>
         {{ triggerLabel }}
       </span>
       <span v-if="showArchivedBadge" class="team-context-archived">Archived</span>
@@ -25,39 +34,38 @@
         <span class="dropdown-item-text small text-danger">{{ loadError }}</span>
       </li>
       <template v-else>
-        <li v-if="!projectChoices.length">
+        <li v-if="canAddProject">
+          <button
+            type="button"
+            class="dropdown-item team-context-item"
+            :class="{ 'is-current': onAdminHome }"
+            @click.prevent="goAdminHome"
+          >
+            <span class="team-context-item-body">
+              <span class="team-context-item-name">Admin home</span>
+              <span class="team-context-item-meta">Projects, datasets & people</span>
+            </span>
+            <i v-if="onAdminHome" class="bi bi-check2 team-context-check" aria-hidden="true"></i>
+          </button>
+        </li>
+        <li v-if="canAddProject"><hr class="dropdown-divider" /></li>
+        <li v-if="!sortedProjects.length">
           <span class="dropdown-item-text small text-muted">
             {{ hasAnyProject ? 'No active projects' : 'No projects yet' }}
           </span>
         </li>
-        <template v-for="group in projectGroups" :key="'team-' + group.id">
-          <li v-if="showTeamHeaders">
-            <h6 class="dropdown-header">{{ group.name }}</h6>
-          </li>
-          <li v-for="project in group.projects" :key="'proj-' + project.id">
-            <button
-              type="button"
-              class="dropdown-item team-context-item"
-              :class="{ 'is-current': isCurrent(project) }"
-              @click.prevent="onSelectProject(project)"
-            >
-              <span class="team-context-item-body">
-                <span class="team-context-item-name">{{ project.name }}</span>
-                <span v-if="project.roleLabel" class="team-context-item-role">{{ project.roleLabel }}</span>
-              </span>
-              <i v-if="isCurrent(project)" class="bi bi-check2 team-context-check" aria-hidden="true"></i>
-            </button>
-          </li>
-        </template>
-        <li><hr class="dropdown-divider" /></li>
-        <li v-if="canAddProject">
-          <button type="button" class="dropdown-item" @click.prevent="onAddProject">
-            Add project
-          </button>
-        </li>
-        <li>
-          <button type="button" class="dropdown-item" @click.prevent="onArchivedProjects">
-            Archived projects
+        <li v-for="project in sortedProjects" :key="'proj-' + project.id">
+          <button
+            type="button"
+            class="dropdown-item team-context-item"
+            :class="{ 'is-current': isCurrent(project) }"
+            @click.prevent="onSelectProject(project)"
+          >
+            <span class="team-context-item-body">
+              <span class="team-context-item-name">{{ project.name }}</span>
+              <span class="team-context-item-meta">{{ projectMeta(project) }}</span>
+            </span>
+            <i v-if="isCurrent(project)" class="bi bi-check2 team-context-check" aria-hidden="true"></i>
           </button>
         </li>
       </template>
@@ -73,6 +81,7 @@ import { storeToRefs } from 'pinia';
 import { useUserStore } from '@/stores/user';
 import { canManageTeam, isSuperAdmin } from '@/utils/roles';
 import { useTeamContext } from '@/composables/useTeamContext';
+import { useProjectNav } from '@/composables/useProjectNav';
 
 const route = useRoute();
 const router = useRouter();
@@ -96,7 +105,12 @@ const {
   activeProjectRoleLabel,
   loadProjects,
   setActiveProject,
+  clearActiveProject,
+  activeLab,
+  labLogoUrl,
 } = useTeamContext();
+
+const { clearLastProjectNav } = useProjectNav();
 
 const creatingProject = computed(() => route.name === 'adminProjectsAdd');
 const listingArchived = computed(
@@ -116,40 +130,64 @@ const detachedContext = computed(() => {
   return true;
 });
 const activeProjectIsArchived = computed(() => activeProject.value?.status === 'archived');
-const showProjectPrefix = computed(
-  () => !detachedContext.value && !activeProjectIsArchived.value
+/**
+ * No project selected — Admin shell (lab home, create project, …).
+ * Creating a project is part of that shell, not a fake switcher destination.
+ */
+const onAdminHome = computed(
+  () => canAddProject.value && !activeProjectId.value && !listingArchived.value
 );
+const labWordmark = computed(() => String(activeLab.value?.wordmark || '').trim());
+const showLabLogo = computed(() => !!labLogoUrl.value);
+const showLabWordmark = computed(() => !labLogoUrl.value && !!labWordmark.value);
 const showArchivedBadge = computed(
   () => activeProjectIsArchived.value && !detachedContext.value
 );
 const triggerLabel = computed(() => {
-  if (creatingProject.value) return 'Add project';
   if (listingArchived.value) return 'Archived projects';
+  if (onAdminHome.value) return 'Admin home';
   // Help keeps the selected project (detachedContext false); do not blank the label.
   if (detachedContext.value) return 'Select a project…';
   return activeProjectName.value || 'Select a project…';
 });
 
-const projectGroups = computed(() => {
-  const byTeam = new Map();
-  for (const project of projectChoices.value) {
-    const id = project.teamId || '_';
-    if (!byTeam.has(id)) {
-      byTeam.set(id, { id, name: project.teamName || 'Team', projects: [] });
-    }
-    byTeam.get(id).projects.push(project);
-  }
-  return [...byTeam.values()].sort((a, b) => a.name.localeCompare(b.name));
+/** Flat A–Z list — one row style for every project (no team section headers). */
+const sortedProjects = computed(() =>
+  [...projectChoices.value].sort((a, b) =>
+    String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' })
+  )
+);
+
+const multiTeam = computed(() => {
+  const teams = new Set(projectChoices.value.map((p) => String(p.teamId || '')));
+  return teams.size > 1;
 });
-const showTeamHeaders = computed(() => projectGroups.value.length > 1);
+
+const multiRole = computed(() => {
+  const roles = new Set(
+    projectChoices.value.map((p) => String(p.roleLabel || '').trim()).filter(Boolean)
+  );
+  return roles.size > 1;
+});
+
+/** Second line: team when you have several; else role when roles differ; else blank (row height kept). */
+function projectMeta(project) {
+  if (multiTeam.value) {
+    return String(project.teamName || 'Team').trim() || '\u00a0';
+  }
+  if (multiRole.value) {
+    return String(project.roleLabel || '').trim() || '\u00a0';
+  }
+  return '\u00a0';
+}
 
 const showSwitcher = computed(
   () => !isPlatformAdmin.value && (loading.value || hasAnyProject.value || canAddProject.value)
 );
 
 const triggerAria = computed(() => {
-  if (creatingProject.value) return 'Add project';
   if (listingArchived.value) return 'Archived projects';
+  if (onAdminHome.value) return 'Admin home';
   if (detachedContext.value || !activeProjectName.value) return 'Select a project…';
   const archived = activeProjectIsArchived.value ? ', archived' : '';
   const role = activeProjectRoleLabel.value ? ` (${activeProjectRoleLabel.value})` : '';
@@ -170,6 +208,15 @@ function hideMenu() {
   }
 }
 
+function goAdminHome() {
+  clearActiveProject();
+  clearLastProjectNav();
+  if (route.name !== 'home') {
+    router.push({ name: 'home' });
+  }
+  hideMenu();
+}
+
 function onSelectProject(project) {
   setActiveProject(String(project.id));
   const projectRef = project.slug || project.id;
@@ -186,16 +233,6 @@ function onSelectProject(project) {
     router[method]({ name: 'adminProjectsEdit', params: { id: projectRef } });
   }
   hideMenu();
-}
-
-function onAddProject() {
-  hideMenu();
-  router.push({ name: 'adminProjectsAdd' });
-}
-
-function onArchivedProjects() {
-  hideMenu();
-  router.push({ name: 'adminProjects', query: { status: 'archived' } });
 }
 
 function initDropdown() {
@@ -288,6 +325,22 @@ onBeforeUnmount(() => {
   opacity: 0.75;
 }
 
+.team-context-wordmark {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 0.85rem;
+  opacity: 0.95;
+}
+
+.team-context-lab-logo {
+  display: inline-block;
+  height: 1.4rem;
+  max-width: 7.5rem;
+  margin-right: 0.45rem;
+  object-fit: contain;
+  vertical-align: middle;
+}
+
 .team-context-archived {
   margin-left: 0.35rem;
   font-size: 0.65rem;
@@ -298,44 +351,52 @@ onBeforeUnmount(() => {
 }
 
 .team-context-menu {
+  --bs-dropdown-item-padding-x: 1rem;
+  --bs-dropdown-item-padding-y: 0.5rem;
   min-width: 16rem;
   text-align: left;
 }
 
 .team-context-menu .dropdown-item,
-.team-context-menu .dropdown-header,
 .team-context-menu .dropdown-item-text {
   text-align: left;
 }
 
 .team-context-item {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+  width: 100%;
   white-space: normal;
 }
 
 .team-context-item-body {
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 0.1rem;
 }
 
 .team-context-item-name {
+  font-size: 0.95rem;
   font-weight: 600;
   line-height: 1.25;
+  color: inherit;
 }
 
-.team-context-item-role {
-  font-size: 0.8rem;
+.team-context-item-meta {
+  display: block;
+  min-height: 1.2em;
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.2;
   color: var(--w4h-muted, var(--bs-secondary-color));
-  line-height: 1.3;
 }
 
 .team-context-check {
   flex-shrink: 0;
-  margin-top: 0.1rem;
   color: var(--w4h-accent, var(--w4h-gold, #ffcc00));
   font-size: 1.1rem;
   font-weight: 700;

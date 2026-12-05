@@ -5,7 +5,7 @@
         <h5 class="mb-0"><i class="bi bi-person-plus me-1"></i> Access</h5>
         <p class="small text-muted mb-0 mt-1">
           Review self-service requests, or invite a known Admin directly. In both cases they sign in and
-          <strong>create their own team</strong> — you do not set up projects or datasets for them.
+          <strong>create their own lab</strong> — you do not set up projects or datasets for them.
         </p>
       </div>
       <div class="col-auto ms-md-auto">
@@ -154,7 +154,7 @@ const fulfill = (r) =>
   act(r, 'fulfill', {}, (d) =>
     d.invited
       ? `Approved. Admin invitation sent to ${r.email}.`
-      : `Approved. ${r.email} already has an account and can now create a team.`);
+      : `Approved. ${r.email} already has an account and can now create a lab.`);
 const decline = (r) =>
   act(r, 'decline', { note: open[r.id]?.note, notify: !!open[r.id]?.notify }, () => 'Request declined.');
 const spam = (r) => act(r, 'spam', {}, () => 'Marked as spam.');

@@ -18,5 +18,10 @@ export function useProjectNav() {
     clearProjectNav() {
       projectNav.value = null;
     },
+    /** Drop remembered project chrome (e.g. leaving for app home). */
+    clearLastProjectNav() {
+      projectNav.value = null;
+      lastProjectNav.value = null;
+    },
   };
 }

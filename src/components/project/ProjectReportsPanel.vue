@@ -10,6 +10,7 @@ const props = defineProps({
   datasets: { type: Array, default: () => [] },
   canManage: { type: Boolean, default: false },
   currentUserId: { type: [String, Number], default: null },
+  embedded: { type: Boolean, default: false },
 });
 
 const reports = ref([]);
@@ -127,12 +128,12 @@ async function publish() {
 </script>
 
 <template>
-  <div class="card p-3 mb-3">
+  <div :class="embedded ? '' : 'card p-3 mb-3'">
     <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">
       <div>
-        <h6 class="mb-0">Reports</h6>
+        <h6 v-if="!embedded" class="mb-0">Reports</h6>
         <p class="small text-muted mb-0">
-          Interactive notebook output published to this project, for views the charts above cannot show.
+          Notebook HTML published to this project, for views the in-app charts cannot show.
           A report is a <strong>snapshot</strong>: it does not update when the data changes.
         </p>
       </div>

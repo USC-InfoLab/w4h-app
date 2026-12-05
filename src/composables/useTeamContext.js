@@ -4,6 +4,7 @@ import { api, authHeaders } from '@/utils/api';
 import { useUserStore } from '@/stores/user';
 import { useUIStore } from '@/stores/ui';
 import {
+  canManageTeam,
   isSuperAdmin,
   TEAM_MEMBER_ROLES,
   teamMemberRoleLabel,
@@ -20,6 +21,15 @@ const loadError = ref('');
 let loadPromise = null;
 // Last project id this tab saved to the account (skip repeat PATCHes only).
 let lastSavedProjectKey = '';
+const labLogoUrl = ref('');
+let labLogoObjectUrl = '';
+let labLogoLoadedId = '';
+
+function setLabLogoObjectUrl(url) {
+  if (labLogoObjectUrl) URL.revokeObjectURL(labLogoObjectUrl);
+  labLogoObjectUrl = url || '';
+  labLogoUrl.value = url || '';
+}
 
 function isAdminOnProject(project, memberships) {
   if (!project) return false;
@@ -51,6 +61,7 @@ export function useTeamContext() {
           id: String(p.id),
           slug: p.slug || String(p.id),
           name: p.name || p.slug || String(p.id),
+          description: String(p.description || '').trim(),
           teamId,
           teamName: p.team_name || '',
           myRole: p.my_role || null,
@@ -64,9 +75,6 @@ export function useTeamContext() {
         return byTeam !== 0 ? byTeam : a.name.localeCompare(b.name);
       });
   });
-
-  /** Active projects only — the project menu. Archived rows stay in `catalog`. */
-  const projectChoices = computed(() => catalog.value.filter((p) => p.status !== 'archived'));
 
   const hasAnyProject = computed(() => catalog.value.length > 0);
 
@@ -108,7 +116,79 @@ export function useTeamContext() {
         : '';
   });
 
-  const isActiveTeamAdmin = computed(() => isActiveProjectAdmin.value);
+  const isActiveTeamAdmin = computed(() => {
+    if (isSuperAdmin(user.value?.role)) return true;
+    if (activeMembership.value) {
+      return activeMembership.value.role === TEAM_MEMBER_ROLES.TEAM_ADMIN;
+    }
+    return canManageTeam(user.value?.role, user.value?.caps);
+  });
+
+  const labs = computed(() => {
+    const rows = Array.isArray(user.value?.labs) ? user.value.labs : [];
+    return rows.map((l) => ({
+      id: String(l.id),
+      slug: l.slug || '',
+      name: l.name || 'Lab',
+      wordmark: l.wordmark || null,
+      hasLogo: !!(l.has_logo || l.hasLogo),
+      logoVersion: l.logo_version ?? l.logoVersion ?? null,
+      isAdmin: l.role === 'admin' || l.isAdmin === true,
+      teamIds: (l.team_ids || l.teamIds || []).map(String),
+    }));
+  });
+  const adminLabs = computed(() => labs.value.filter((l) => l.isAdmin));
+
+  function labIdForTeam(teamId) {
+    const tid = String(teamId || '');
+    if (!tid) return '';
+    return labs.value.find((l) => l.teamIds.includes(tid))?.id || '';
+  }
+
+  const activeLab = computed(() => {
+    const fromTeam = labs.value.find((l) => l.teamIds.includes(String(activeTeamId.value || '')));
+    if (fromTeam) return fromTeam;
+    return labs.value.find((l) => l.hasLogo) || adminLabs.value[0] || labs.value[0] || null;
+  });
+  const activeLabId = computed(() => activeLab.value?.id || '');
+
+  /** Active projects in the current lab (ADR-036). Archived rows stay in `catalog`. */
+  const projectChoices = computed(() => {
+    const active = catalog.value.filter((p) => p.status !== 'archived');
+    const teamIds = new Set(activeLab.value?.teamIds || []);
+    if (!teamIds.size) return active;
+    return active.filter((p) => teamIds.has(p.teamId));
+  });
+
+  async function loadLabLogo({ force = false } = {}) {
+    const lab = activeLab.value;
+    const id = lab?.id || '';
+    if (!id || !lab.hasLogo) {
+      labLogoLoadedId = '';
+      setLabLogoObjectUrl('');
+      return;
+    }
+    if (!force && id === labLogoLoadedId && labLogoUrl.value) return;
+    try {
+      const res = await api.get(`labs/${id}/logo`, { ...authHeaders(), responseType: 'blob' });
+      if (!(res.data instanceof Blob) || (res.data.type && /json|text/.test(res.data.type))) {
+        labLogoLoadedId = '';
+        setLabLogoObjectUrl('');
+        return;
+      }
+      setLabLogoObjectUrl(URL.createObjectURL(res.data));
+      labLogoLoadedId = id;
+    } catch {
+      labLogoLoadedId = '';
+      setLabLogoObjectUrl('');
+    }
+  }
+
+  const isActiveLabAdmin = computed(() => {
+    if (isSuperAdmin(user.value?.role)) return true;
+    if (activeLab.value) return !!activeLab.value.isAdmin;
+    return canManageTeam(user.value?.role, user.value?.caps);
+  });
 
   const activeTeamRoleLabel = computed(() =>
     activeProjectRoleLabel.value
@@ -152,12 +232,24 @@ export function useTeamContext() {
   );
 
   function pickDefaultProjectId() {
+    // Keep an explicit selection if it is still valid. Do not invent one — empty
+    // means app home / "Select a project…". Sign-in restores last_project_id separately.
     const stored = findCatalogProject(activeProjectId.value);
-    if (stored) return stored.id;
-    const list = projectChoices.value;
-    if (!list.length) return '';
-    const adminFirst = list.find((p) => p.isAdmin);
-    return (adminFirst || list[0]).id;
+    return stored ? stored.id : '';
+  }
+
+  function ensureActiveTeamOnly() {
+    if (activeTeamId.value) return;
+    const adminM = memberships.value.find((m) => m.role === TEAM_MEMBER_ROLES.TEAM_ADMIN);
+    const m = adminM || memberships.value[0];
+    if (m?.team_id != null) uiStore.setActiveTeamId(String(m.team_id));
+  }
+
+  /** Leave project context without forgetting last_project_id (next sign-in still restores it). */
+  function clearActiveProject() {
+    uiStore.setActiveProjectId('');
+    ensureActiveTeamOnly();
+    loadLabLogo();
   }
 
   function applyProject(projectId) {
@@ -165,6 +257,7 @@ export function useTeamContext() {
     const row = findCatalogProject(id);
     uiStore.setActiveProjectId(row?.id || id);
     uiStore.setActiveTeamId(row?.teamId || '');
+    loadLabLogo();
   }
 
   function ensureActiveProject() {
@@ -173,7 +266,7 @@ export function useTeamContext() {
       applyProject(next);
     } else if (!next && activeProjectId.value) {
       uiStore.setActiveProjectId('');
-      uiStore.setActiveTeamId('');
+      ensureActiveTeamOnly();
     } else if (next) {
       const row = findCatalogProject(next);
       if (row?.teamId && row.teamId !== String(activeTeamId.value || '')) {
@@ -188,8 +281,14 @@ export function useTeamContext() {
     loadError.value = '';
     loadPromise = (async () => {
       try {
-        const res = await api.get('projects', { ...authHeaders(), params: { status: 'all' } });
-        projects.value = Array.isArray(res.data) ? res.data : [];
+        const [projRes, labsRes] = await Promise.all([
+          api.get('projects', { ...authHeaders(), params: { status: 'all' } }),
+          api.get('labs', authHeaders()).catch(() => null),
+        ]);
+        projects.value = Array.isArray(projRes.data) ? projRes.data : [];
+        if (Array.isArray(labsRes?.data)) {
+          await userStore.setUser({ ...user.value, labs: labsRes.data });
+        }
       } catch (e) {
         loadError.value = e.response?.data?.error || e.message || 'Failed to load projects';
         projects.value = [];
@@ -197,6 +296,7 @@ export function useTeamContext() {
         loading.value = false;
         loadPromise = null;
         ensureActiveProject();
+        loadLabLogo();
       }
     })();
     return loadPromise;
@@ -267,6 +367,14 @@ export function useTeamContext() {
     activeTeamRole,
     activeTeamRoleLabel,
     isActiveTeamAdmin,
+    labs,
+    adminLabs,
+    activeLab,
+    activeLabId,
+    labLogoUrl,
+    labIdForTeam,
+    loadLabLogo,
+    isActiveLabAdmin,
     activeProjectId,
     activeProject,
     activeProjectName,
@@ -276,6 +384,7 @@ export function useTeamContext() {
     signInLandingRoute,
     setActiveTeam,
     setActiveProject,
+    clearActiveProject,
     ensureActiveTeam: ensureActiveProject,
   };
 }

@@ -1,14 +1,11 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
 import FeatureCard from '@/components/FeatureCard.vue';
-import ProjectAdminHome from '@/components/home/ProjectAdminHome.vue';
+import AdminLabHome from '@/components/home/AdminLabHome.vue';
 import ProjectUserHome from '@/components/home/ProjectUserHome.vue';
 import WelcomeNextSteps from '@/components/home/WelcomeNextSteps.vue';
 import {
-  adminNextStepCards,
-  dismissAdminNextSteps,
   dismissUserNextSteps,
-  isAdminNextStepsDismissed,
   isUserNextStepsDismissed,
   userNextStepCards,
 } from '@/components/home/nextStepCards';
@@ -28,29 +25,26 @@ const {
   loadProjects,
 } = useTeamContext();
 
-const showAdminHome = computed(
-  () => isActiveProjectAdmin.value && !isSuperAdmin(user.value?.role)
+/** Team Admin on /home. Last project stays in storage for sign-in. */
+const showAdminLabHome = computed(
+  () =>
+    canManageTeam(user.value?.role, user.value?.caps) &&
+    !isSuperAdmin(user.value?.role)
 );
 
 const showUserHome = computed(
-  () => !!activeProjectName.value && !isActiveProjectAdmin.value && !isSuperAdmin(user.value?.role)
+  () =>
+    !!activeProjectName.value &&
+    !isActiveProjectAdmin.value &&
+    !isSuperAdmin(user.value?.role)
 );
 
 const markdownCards = ref([]);
 const staticCards = computed(() => getCards());
-const showAdminWelcome = computed(
-  () => canManageTeam(user.value?.role, user.value?.caps) && !isSuperAdmin(user.value?.role)
-);
-const showAdminNextSteps = ref(!isAdminNextStepsDismissed());
 const showUserWelcome = computed(
   () => !canManageTeam(user.value?.role, user.value?.caps) && !isSuperAdmin(user.value?.role)
 );
 const showUserNextSteps = ref(!isUserNextStepsDismissed());
-
-function hideAdminNextSteps() {
-  dismissAdminNextSteps();
-  showAdminNextSteps.value = false;
-}
 
 function hideUserNextSteps() {
   dismissUserNextSteps();
@@ -59,7 +53,7 @@ function hideUserNextSteps() {
 
 async function refreshHome() {
   document.title = `${APP_NAME} Home`;
-  if (showAdminHome.value || showUserHome.value) {
+  if (showAdminLabHome.value || showUserHome.value) {
     await loadProjects();
     markdownCards.value = [];
   } else {
@@ -78,34 +72,15 @@ onMounted(() => {
 
 <template>
   <main class="container-fluid">
-    <ProjectAdminHome
-      v-if="showAdminHome"
-      :active-project-id="activeProjectId"
-    />
+    <AdminLabHome v-if="showAdminLabHome" />
     <ProjectUserHome
       v-else-if="showUserHome"
       :active-project-id="activeProjectId"
     />
     <template v-else>
-      <div class="d-flex justify-content-end mb-3">
-        <router-link
-          :to="{ name: 'docs', params: { slug: 'whats-new' } }"
-          class="btn btn-sm btn-outline-secondary flex-shrink-0"
-        >
-          <i class="bi bi-stars me-1"></i>What's New
-        </router-link>
-      </div>
       <WelcomeNextSteps
-        v-if="showAdminWelcome && showAdminNextSteps"
-        title="Welcome — Admin"
-        subtitle="Set up your trial in the app shell: your team, a project, and the people in it. Super admin does not do this for you."
-        :cards="adminNextStepCards"
-        dismissable
-        @dismiss="hideAdminNextSteps"
-      />
-      <WelcomeNextSteps
-        v-else-if="showUserWelcome && showUserNextSteps"
-        title="Welcome — User"
+        v-if="showUserWelcome && showUserNextSteps"
+        title="Get started"
         subtitle="Work in assigned projects. Admins ingest data; you run analytics on loaded tables."
         :cards="userNextStepCards"
         dismissable

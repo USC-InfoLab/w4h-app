@@ -43,14 +43,14 @@
             </div>
           </div>
 
-          <div class="mb-3">
+          <div v-if="showTeamPicker" class="mb-3">
             <label class="form-label">Owning team</label>
             <select
               v-model="form.team_id"
               class="form-select"
               :disabled="loadingTeams"
             >
-              <option value="" disabled>Select a team…</option>
+              <option v-if="!form.team_id" value="" disabled>Select a team…</option>
               <option v-for="t in teams" :key="t.id" :value="t.id">
                 {{ t.name }}{{ t.slug ? ` (${t.slug})` : '' }}
               </option>
@@ -60,7 +60,7 @@
             </select>
             <div class="form-text">
               <template v-if="callerIsSuper">
-                Choose which team owns this project. Super admins can create projects for any team.
+                Choose which team owns this project.
               </template>
               <template v-else-if="needsNewTeam">
                 <template v-if="form.name">
@@ -71,16 +71,22 @@
                 </template>
               </template>
               <template v-else>
-                Attach this project to an existing team, or create a new one named after it.
+                This project belongs to the team you pick.
               </template>
             </div>
           </div>
+          <p v-else-if="soleTeamLabel" class="small text-muted mb-3">
+            Owns this project: <strong>{{ soleTeamLabel }}</strong>
+          </p>
 
           <div v-if="message" class="alert" :class="ok ? 'alert-success' : 'alert-danger'">
             {{ message }}
           </div>
 
-          <div class="d-flex justify-content-end">
+          <div class="d-flex justify-content-between gap-2">
+            <router-link :to="{ name: 'home' }" class="btn btn-outline-secondary">
+              Cancel
+            </router-link>
             <button
               class="btn btn-primary"
               :disabled="saving || !canSubmit"
@@ -108,7 +114,14 @@ const NEW_TEAM = '__new__';
 
 const router = useRouter();
 const userStore = useUserStore();
-const { loadProjects, setActiveTeam, setActiveProject } = useTeamContext();
+const {
+  loadProjects,
+  setActiveTeam,
+  setActiveProject,
+  clearActiveProject,
+  activeLabId,
+  isActiveLabAdmin,
+} = useTeamContext();
 
 const form = reactive({
   team_id: '',
@@ -125,10 +138,16 @@ const saving = ref(false);
 const message = ref('');
 const ok = ref(false);
 const callerIsSuper = isSuperAdmin(userStore.user?.role);
-const canCreateTeam = computed(
-  () => !callerIsSuper && !!userStore.user?.caps?.can_create_teams
-);
+const canCreateTeam = computed(() => !callerIsSuper && isActiveLabAdmin.value);
 const needsNewTeam = computed(() => form.team_id === NEW_TEAM);
+const showTeamPicker = computed(
+  () => callerIsSuper || teams.value.length > 1
+);
+const soleTeamLabel = computed(() => {
+  if (showTeamPicker.value || teams.value.length !== 1) return '';
+  const t = teams.value[0];
+  return t ? `${t.name}${t.slug ? ` (${t.slug})` : ''}` : '';
+});
 const canSubmit = computed(() => {
   if (!form.name) return false;
   if (needsNewTeam.value) return canCreateTeam.value;
@@ -163,18 +182,27 @@ function onNameInput() {
 
 onMounted(async () => {
   document.title = 'Add project';
+  clearActiveProject();
   try {
     const [teamsRes, projectsRes] = await Promise.all([
       api.get('teams', authHeaders()),
       api.get('projects', { ...authHeaders(), params: { status: 'all' } }).catch(() => ({ data: [] })),
     ]);
-    teams.value = Array.isArray(teamsRes.data) ? teamsRes.data : [];
+    const allTeams = Array.isArray(teamsRes.data) ? teamsRes.data : [];
+    // New projects go in the lab shown in the header.
+    teams.value = callerIsSuper || !activeLabId.value
+      ? allTeams
+      : allTeams.filter((t) => String(t.lab_id || '') === activeLabId.value);
     const projects = Array.isArray(projectsRes.data) ? projectsRes.data : [];
     takenSlugs.value = new Set(
       projects.map((p) => String(p.slug || '').trim()).filter(Boolean)
     );
     applyAutoSlug();
-    form.team_id = '';
+    if (!callerIsSuper && teams.value.length === 0) {
+      router.replace({ name: 'newTeam' });
+      return;
+    }
+    form.team_id = teams.value.length === 1 ? String(teams.value[0].id) : '';
   } catch (error) {
     message.value = error.response?.data?.error || error.message || 'Failed to load teams.';
   } finally {
@@ -190,7 +218,11 @@ async function onSave() {
   try {
     let teamId = form.team_id;
     if (needsNewTeam.value) {
-      const teamRes = await api.post('teams', { name: form.name }, authHeaders());
+      const teamRes = await api.post(
+        'teams',
+        { name: form.name, lab_id: activeLabId.value || undefined },
+        authHeaders()
+      );
       teamId = teamRes.data?.id;
       if (!teamId) {
         throw new Error('Team was created but no id was returned.');

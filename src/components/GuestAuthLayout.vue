@@ -38,11 +38,11 @@
             sign-in).
           </li>
           <li>
-            Confirm the link we send. Until you do, nobody sees the request.
+            Confirm the link we send.
           </li>
           <li>
             After approval you receive an invitation, set a password, and
-            <strong>create your own team</strong>.
+            <strong>create your own lab team</strong>.
           </li>
         </ol>
         <p class="guest-note">

@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Modal } from 'bootstrap';
 import { api, authHeaders } from '@/utils/api';
 import { contributionKinds } from '@/utils/contributionKinds';
-import { resolveRunSlug, importerSlugForDataset, findLoadedLinkAlternative } from '@/utils/importerSlugForDataset';
+import { resolveRunSlug, importerSlugForDataset } from '@/utils/importerSlugForDataset';
 import { suggestImporter, readCsvHeaders, pathMatchesHint } from '@/utils/importerDetect';
 
 const props = defineProps({
@@ -235,7 +235,6 @@ function isFileImporter(contribution) {
 }
 
 const fileImporters = computed(() => props.contributions.filter(isFileImporter));
-const sampleImporters = computed(() => props.contributions.filter((c) => !isFileImporter(c)));
 
 const activeIsFileImporter = computed(() => isFileImporter(activeContribution.value));
 
@@ -246,9 +245,7 @@ const choosingImporter = computed(
   () => !isAnalysis.value && !runSlug.value && fileImporters.value.length > 0
 );
 
-// Your files lead: drop, W4H picks the importer. Keep this chrome (drop zone + dropdown
-// underneath) when the admin picks a Sample package from the list too — do not collapse
-// the drop zone and jump the menu.
+// Files-first: drop zone + optional importer list. Sample packages are not offered here.
 const filesFirst = computed(() => {
   if (isAnalysis.value || !fileImporters.value.length) return false;
   if (choosingImporter.value || activeIsFileImporter.value) return true;
@@ -347,30 +344,13 @@ const filesButtonLabel = computed(() => {
 
 const folderButtonLabel = computed(() => filePrompt.value?.folder_button || 'Choose folder');
 
-/** Paired sample-data manifest (title / description / vendor) for Sample package rows. */
-const activeSamplePackage = computed(() => activeContribution.value?.sample_package || null);
-
-function samplePackageLabel(sp) {
-  if (!sp) return '';
-  const title = String(sp.title || '').trim().replace(/\s+package$/i, '');
-  if (title) return title;
-  const vendor = String(sp.vendor || '').trim().replace(/-/g, ' ');
-  const format = String(sp.format || '').trim().toUpperCase();
-  if (vendor && format) return `${vendor} ${format} sample`;
-  return vendor || '';
-}
-
 const importerBlurb = computed(() => {
   if (!activeContribution.value) {
     return choosingImporter.value
       ? 'Drop your files: W4H suggests the importer from the file names and column headers. Or choose one from the list.'
       : '';
   }
-  // File importers: contribution.yaml files.summary. Sample packages: paired sample manifest.
-  if (filePrompt.value?.summary) return filePrompt.value.summary;
-  const sp = activeSamplePackage.value;
-  if (!sp) return '';
-  return sp.description || samplePackageLabel(sp) || sp.title || '';
+  return filePrompt.value?.summary || '';
 });
 
 // Loaded dataset + an importer other than the one that loaded it.
@@ -387,8 +367,9 @@ const importerMismatch = computed(() => {
 
 const modalTitle = computed(() => {
   if (isAnalysis.value) return 'Run analysis';
-  if (contextualRun.value && runTargetEmpty.value) return 'Select importer';
-  return contextualRun.value ? 'Run import' : 'Run a contribution';
+  // Files-first: drop detects the importer — title is about loading into this dataset.
+  if (contextualRun.value && runTargetEmpty.value) return 'Import into dataset';
+  return contextualRun.value ? 'Re-run import' : 'Run a contribution';
 });
 
 const fixedDatasetLabel = computed(() => {
@@ -400,7 +381,7 @@ const fixedDatasetLabel = computed(() => {
 const showContributionPicker = computed(() => {
   if (props.contributions.length <= 1) return false;
   if (!contextualRun.value) return true;
-  // First load: the admin picks the importer (their files, or a sample package).
+  // First load: the admin picks which file importer matches their export.
   if (runTargetEmpty.value) return true;
   return !contextualSlugPinned.value;
 });
@@ -411,8 +392,7 @@ const runButtonLabel = computed(() => {
   if (runInFlight.value) return 'Running…';
   if (runTargetEmpty.value && !isAnalysis.value) {
     const target = fixedDatasetLabel.value || 'this dataset';
-    if (linkAlternative.value) return `Load a copy into ${target}`;
-    return activeIsFileImporter.value ? `Load example into ${target}` : `Load sample into ${target}`;
+    return `Load example into ${target}`;
   }
   if (activeContribution.value?.title) return `Run ${activeContribution.value.title}`;
   return isAnalysis.value ? 'Run analysis' : 'Run import';
@@ -428,39 +408,10 @@ const firstLoadNote = computed(() => {
   if (choosingImporter.value) {
     return `Nothing is loaded into ${target} until you choose Load. Files are read in your browser to suggest the importer.`;
   }
-  if (activeIsFileImporter.value) {
-    return filePrompt.value?.note
-      ? withDatasetName(filePrompt.value.note)
-      : `Drop your export above to load it into ${target}. The command line is optional. Other datasets stay as they are.`;
-  }
-  const sp = activeSamplePackage.value;
-  const label = samplePackageLabel(sp) || sp?.title || 'this sample';
-  return `Loads the ${label} into ${target}. Other datasets on this project stay as they are.`;
+  return filePrompt.value?.note
+    ? withDatasetName(filePrompt.value.note)
+    : `Drop your export above to load it into ${target}. The command line is optional. Other datasets stay as they are.`;
 });
-
-/** Only after the user picks a Sample package — never for file importers or an empty choice. */
-const linkAlternative = computed(() => {
-  if (isAnalysis.value || !runTargetEmpty.value || !runSlug.value) return null;
-  const picked = props.contributions.find((c) => c.slug === runSlug.value);
-  if (!picked || isFileImporter(picked)) return null;
-  return findLoadedLinkAlternative({
-    targetDatasetId: runDatasetId.value,
-    importerSlug: runSlug.value,
-    localRunTargets: props.localRunTargets,
-    catalogRunTargets: props.catalogRunTargets,
-    contributions: props.contributions,
-  });
-});
-
-function useLinkAlternative() {
-  if (!linkAlternative.value || runInFlight.value) return;
-  emit('link-existing', {
-    linkId: linkAlternative.value.alreadyLinked ? null : linkAlternative.value.id,
-    unlinkId: runDatasetId.value,
-    selectId: linkAlternative.value.id,
-  });
-  close();
-}
 
 /** Open the list empty — do not keep a name-keyword or prior-run guess. */
 function startManualPick() {
@@ -894,16 +845,9 @@ defineExpose({ open, close });
             <label class="form-label small mb-0">Importer</label>
             <select v-model="runSlug" class="form-select form-select-sm" :disabled="runInFlight">
               <option v-if="!runSlug" value="" disabled>Choose the importer for your files…</option>
-              <optgroup v-if="fileImporters.length" label="Your files">
-                <option v-for="c in fileImporters" :key="c.slug" :value="c.slug">
-                  {{ c.title || c.slug }}
-                </option>
-              </optgroup>
-              <optgroup v-if="sampleImporters.length" label="Sample package">
-                <option v-for="c in sampleImporters" :key="c.slug" :value="c.slug">
-                  {{ samplePackageLabel(c.sample_package) || c.title || c.slug }}
-                </option>
-              </optgroup>
+              <option v-for="c in fileImporters" :key="c.slug" :value="c.slug">
+                {{ c.title || c.slug }}
+              </option>
             </select>
             <p v-if="runTargetEmpty && runSlug" class="small text-muted mt-1 mb-0">
               Choose the importer that matches the files for this dataset.
@@ -913,28 +857,6 @@ defineExpose({ open, close });
               A different importer adds its own tables next to the existing ones and leaves those in place.
               If those tables are wrong, load into a new dataset and unlink this one in project Settings.
             </div>
-          </div>
-
-          <div
-            v-if="linkAlternative && !isAnalysis"
-            class="alert alert-info py-2 small mb-3"
-          >
-            <p class="mb-2">
-              <strong>{{ linkAlternative.name }}</strong>
-              already has this sample loaded
-              {{ linkAlternative.alreadyLinked ? 'on this project' : 'in your team catalog' }}.
-              Link that catalog row instead of loading a second copy into
-              <strong>{{ fixedDatasetLabel }}</strong>
-              — each catalog row owns its own tables, so running the importer here duplicates the data.
-            </p>
-            <button
-              type="button"
-              class="btn btn-sm btn-primary"
-              :disabled="runInFlight"
-              @click="useLinkAlternative"
-            >
-              Link {{ linkAlternative.name }} instead
-            </button>
           </div>
 
           <div v-if="showDatasetPicker" class="mb-3">
@@ -1290,16 +1212,9 @@ defineExpose({ open, close });
             </label>
             <select v-model="runSlug" class="form-select form-select-sm" :disabled="runInFlight">
               <option v-if="!runSlug" value="" disabled>Choose the importer for your files…</option>
-              <optgroup v-if="fileImporters.length" label="Your files">
-                <option v-for="c in fileImporters" :key="c.slug" :value="c.slug">
-                  {{ c.title || c.slug }}
-                </option>
-              </optgroup>
-              <optgroup v-if="sampleImporters.length" label="Sample package">
-                <option v-for="c in sampleImporters" :key="c.slug" :value="c.slug">
-                  {{ samplePackageLabel(c.sample_package) || c.title || c.slug }}
-                </option>
-              </optgroup>
+              <option v-for="c in fileImporters" :key="c.slug" :value="c.slug">
+                {{ c.title || c.slug }}
+              </option>
             </select>
             <div v-if="importerMismatch" class="alert alert-warning py-2 small mt-2 mb-0">
               This dataset was loaded with <strong>{{ importerMismatch }}</strong>.
@@ -1309,7 +1224,7 @@ defineExpose({ open, close });
             <template v-else-if="runTargetEmpty && runSlug">
               <p v-if="importerBlurb" class="small mb-1 mt-2">{{ importerBlurb }}</p>
               <p
-                v-if="filePrompt?.note || activeSamplePackage || !importerBlurb"
+                v-if="filePrompt?.note || !importerBlurb"
                 class="small text-muted mb-0"
                 :class="{ 'mt-2': !importerBlurb }"
               >{{ firstLoadNote }}</p>
@@ -1335,7 +1250,7 @@ defineExpose({ open, close });
               v-if="!dropBlocked && !filesToUpload.length && !optionalFiles.length && runSlug && (!filesFirst || manualPick)"
               type="button"
               class="btn btn-sm"
-              :class="activeIsFileImporter && pickedFiles.length ? 'btn-outline-secondary' : (linkAlternative && !isAnalysis ? 'btn-outline-secondary' : 'btn-primary')"
+              :class="activeIsFileImporter && pickedFiles.length ? 'btn-outline-secondary' : 'btn-primary'"
               :disabled="!runSlug || !runDatasetId || busy || fullReimportBlocked || !canManage"
               @click="startRun(false)"
             >

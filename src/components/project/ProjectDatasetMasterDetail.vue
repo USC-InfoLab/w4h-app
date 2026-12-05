@@ -48,8 +48,10 @@ const runnableContributions = ref([]);
 onMounted(async () => {
   try {
     const res = await api.get('/contributions', authHeaders());
+    // Select importer… is for file importers only (drop your export). Sample-data
+    // packages stay in Contributions / git for broader sharing — not this dialog.
     runnableContributions.value = (res.data || []).filter(
-      (c) => c.runnable && isImporterContribution(c)
+      (c) => c.runnable && isImporterContribution(c) && c.file_input
     );
   } catch {
     runnableContributions.value = [];
@@ -215,7 +217,7 @@ const coverage = computed(() => {
 
 // Loaded datasets re-run their importer (the dialog then offers Update or Full re-import, D-33).
 const importActionLabel = computed(() =>
-  selected.value && Number(selected.value.table_count) === 0 ? 'Select importer…' : 'Re-run import…'
+  selected.value && Number(selected.value.table_count) === 0 ? 'Import…' : 'Re-run import…'
 );
 
 const canRunImportOnSelected = computed(
@@ -454,7 +456,7 @@ watch(
           </p>
           <template v-else-if="selected.table_count === 0">
             <p v-if="canRunImportOnSelected" class="small text-muted mb-3">
-              Not loaded yet. <strong>Select importer…</strong> to drop your export into this dataset.
+              Not loaded yet. Use <strong>Import…</strong> to drop your export into this dataset.
             </p>
             <p v-else class="small text-muted mb-3">
               Not loaded yet. Adapt a notebook or deploy a CLI from a Contributions example.
