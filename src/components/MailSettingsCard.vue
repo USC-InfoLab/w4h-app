@@ -20,7 +20,8 @@ function say(text, success = true) {
   message.value = text;
   ok.value = success;
 }
-const errorText = (err, fallback) => [err.response?.data?.error || err.message || fallback, err.response?.data?.details]
+// No JSON error from the API (expired session, proxy page, no network): name the action and add the browser's reason.
+const errorText = (err, fallback) => [err.response?.data?.error || `${fallback} (${err.message})`, err.response?.data?.details]
   .filter(Boolean).join(': ');
 
 function useGmail() {
@@ -39,8 +40,10 @@ async function load() {
     via.value = data.via || null;
     relayHost.value = data.relay_host || '';
     relayAvailable.value = !!data.relay_available;
+    return true;
   } catch (err) {
     say(errorText(err, 'Could not load mail settings'), false);
+    return false;
   }
 }
 
@@ -52,7 +55,7 @@ async function post(path, body, label, done) {
     say(done);
     return true;
   } catch (err) {
-    say(errorText(err, 'Request failed'), false);
+    say(errorText(err, label === 'save' ? 'Could not save mail settings' : 'Test email failed'), false);
     return false;
   } finally {
     busy.value = '';
@@ -76,8 +79,7 @@ async function switchBackToRelay() {
     Object.assign(form, { host: '', port: '587', secure: false, user: '', password: '', from: '', replyTo: '' });
     hasSaved.value = false;
     showOwnServer.value = false;
-    await load();
-    say('Email goes through the W4H mail service again.');
+    if (await load()) say('Email goes through the W4H mail service again.');
   } catch (err) {
     say(errorText(err, 'Could not switch back'), false);
   } finally {
@@ -102,10 +104,10 @@ onMounted(load);
         {{ busy === 'test' ? 'Sending…' : 'Send test' }}
       </button>
     </div>
-    <button type="button" class="btn btn-link btn-sm px-0 mt-2" @click="showOwnServer = true">
+    <button type="button" class="btn btn-link btn-sm px-0 mt-2" @click="showOwnServer = true; say('')">
       Use your own mail server instead
     </button>
-    <div v-if="message" class="alert small mt-2 mb-0 py-2" :class="ok ? 'alert-success' : 'alert-danger'" role="status">{{ message }}</div>
+    <div v-if="message" class="alert small mt-2 mb-0 py-2" :class="ok ? 'alert-success' : 'alert-danger'" :role="ok ? 'status' : 'alert'">{{ message }}</div>
   </div>
   <form v-else @submit.prevent="save">
     <div v-if="via === 'smtp' && relayAvailable" class="alert alert-light border small d-flex flex-wrap align-items-center justify-content-between gap-2">
@@ -116,7 +118,7 @@ onMounted(load);
     </div>
     <p v-if="via === 'relay'" class="small mb-2">
       Saving a mail server here replaces the W4H mail service for this installation.
-      <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="showOwnServer = false">Keep the W4H mail service</button>
+      <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="showOwnServer = false; say('')">Keep the W4H mail service</button>
     </p>
     <p class="small text-muted">
       Used for invitations, email sign-in codes and sending logs.
@@ -160,6 +162,6 @@ onMounted(load);
         {{ busy === 'test' ? 'Sending…' : 'Send test' }}
       </button>
     </div>
-    <div v-if="message" class="alert small mt-2 mb-0 py-2" :class="ok ? 'alert-success' : 'alert-danger'" role="status">{{ message }}</div>
+    <div v-if="message" class="alert small mt-2 mb-0 py-2" :class="ok ? 'alert-success' : 'alert-danger'" :role="ok ? 'status' : 'alert'">{{ message }}</div>
   </form>
 </template>
