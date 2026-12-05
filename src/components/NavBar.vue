@@ -444,9 +444,10 @@ function onSignOutClick() {
   display: inline-flex;
   align-items: center;
   gap: 0.65rem;
-  padding-top: 0.4rem;
-  padding-bottom: 0.4rem;
-  margin-right: 0.35rem;
+  padding-top: 0;
+  padding-bottom: 0;
+  margin-right: 0.5rem;
+  min-height: 28px;
 }
 
 .navbar-context {
@@ -463,7 +464,7 @@ function onSignOutClick() {
 }
 
 .brand-text {
-  line-height: 1.2;
+  line-height: 1;
   font-weight: 600;
   letter-spacing: 0.01em;
 }

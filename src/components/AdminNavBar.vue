@@ -368,9 +368,10 @@ watch(homeBrandTooltip, () => {
   display: inline-flex;
   align-items: center;
   gap: 0.65rem;
-  padding-top: 0.4rem;
-  padding-bottom: 0.4rem;
+  padding-top: 0;
+  padding-bottom: 0;
   margin-right: 1rem;
+  min-height: 28px;
 }
 
 .brand-text {

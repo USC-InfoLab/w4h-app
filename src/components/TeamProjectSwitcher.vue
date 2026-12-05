@@ -274,17 +274,19 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
+  gap: 0.35rem;
   width: 100%;
   max-width: none;
+  min-height: 28px;
   margin: 0;
-  padding: 0.35rem 0.6rem;
+  padding: 0 0.6rem;
   border: 0;
   border-radius: 0.35rem;
   background: transparent;
   color: #fff;
   font-weight: 500;
   font-size: 1rem;
-  line-height: 1.25;
+  line-height: 1;
   text-align: left;
   white-space: nowrap;
   box-shadow: none;
@@ -307,17 +309,20 @@ onBeforeUnmount(() => {
 }
 
 .team-context-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   flex: 1 1 auto;
   min-width: 0;
   max-width: none;
   overflow: hidden;
+  line-height: 1;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .team-context-prefix {
-  margin-right: 0.35rem;
   font-weight: 500;
   font-size: 0.75rem;
   letter-spacing: 0.04em;
@@ -326,19 +331,24 @@ onBeforeUnmount(() => {
 }
 
 .team-context-wordmark {
+  flex-shrink: 0;
   text-transform: none;
   letter-spacing: 0;
-  font-size: 0.85rem;
-  opacity: 0.95;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--w4h-gold, #ffcc00);
+  opacity: 1;
 }
 
 .team-context-lab-logo {
-  display: inline-block;
-  height: 1.4rem;
+  display: block;
+  height: 1rem;
+  width: auto;
   max-width: 7.5rem;
-  margin-right: 0.45rem;
+  flex-shrink: 0;
   object-fit: contain;
-  vertical-align: middle;
+  object-position: left center;
 }
 
 .team-context-archived {

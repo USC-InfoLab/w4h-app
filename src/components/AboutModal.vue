@@ -7,7 +7,7 @@
     aria-modal="true"
     aria-labelledby="aboutModalTitle"
   >
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
       <div class="modal-content">
         <div class="modal-header">
           <h5 id="aboutModalTitle" class="modal-title">About W4H</h5>
@@ -15,20 +15,14 @@
         </div>
         <div class="modal-body">
           <p class="mb-2">
-            <strong>W4H Toolkit</strong> — Wearables for Health and Disease Knowledge.
+            <strong>W4H Toolkit</strong> — Wearables for Health and Disease Knowledge.<br>
             A research platform for wearable data workflows in clinical trials.
           </p>
           <dl class="row small mb-3">
-            <dt class="text-end col-sm-4">Version</dt>
-            <dd class="text-start col-sm-8">{{ appVersion }}</dd>
-            <dt v-if="gitBranch" class="text-end col-sm-4">Source branch</dt>
-            <dd v-if="gitBranch" class="text-start col-sm-8"><code>{{ gitBranch }}</code></dd>
-            <dt class="text-end col-sm-4">Funding</dt>
-            <dd class="text-start col-sm-8">SC-CTSI Pilot Funding Program</dd>
-            <dt class="text-end col-sm-4">Principal PI</dt>
-            <dd class="text-start col-sm-8">Cyrus Shahabi, PhD</dd>
-            <dt class="text-end col-sm-4">Co-Investigator</dt>
-            <dd class="text-start col-sm-8">Luciano Nocera, PhD</dd>
+            <dt class="text-end col-sm-3">Version</dt>
+            <dd class="text-start col-sm-9">{{ appVersion }}</dd>
+            <dt v-if="gitBranch" class="text-end col-sm-3">Source branch</dt>
+            <dd v-if="gitBranch" class="text-start col-sm-9"><code>{{ gitBranch }}</code></dd>
           </dl>
 
           <p class="small mb-2">
@@ -40,10 +34,9 @@
           </p>
 
           <p class="small text-muted mb-1">
-            For developers who want to file a GitHub issue on the matching source repo
-            <span v-if="gitBranch"> (this build: <code>{{ gitBranch }}</code>)</span>:
+            For developers who want to file a GitHub issue on the matching source repo:
           </p>
-          <ul class="list-unstyled small mb-0">
+          <ul class="list-unstyled small mb-3">
             <li v-for="repo in repoLinks" :key="repo.key" class="mb-1">
               <a :href="repo.treeUrl" target="_blank" rel="noopener noreferrer">{{ repo.label }}</a>
               <span class="text-muted"> ({{ repo.key }})</span>
@@ -51,6 +44,23 @@
               <a :href="repo.issuesUrl" target="_blank" rel="noopener noreferrer">Issues</a>
             </li>
           </ul>
+
+          <div class="about-logos" aria-label="Sponsoring organizations">
+            <div class="about-logo-frame">
+              <img
+                class="about-logo about-logo-ctsi"
+                src="/about/sc-ctsi-2023.png"
+                alt="Southern California Clinical and Translational Science Institute"
+              />
+            </div>
+            <div class="about-logo-frame">
+              <img
+                class="about-logo about-logo-imsc"
+                src="/about/usc-viterbi-imsc.jpg"
+                alt="USC Viterbi School of Engineering, Integrated Media Systems Center"
+              />
+            </div>
+          </div>
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-primary" @click="$emit('close')">Close</button>
@@ -114,5 +124,43 @@ function onReportIssue() {
 .about-inline-link {
   vertical-align: baseline;
   text-decoration: underline;
+}
+
+.about-logos {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-top: 0.25rem;
+}
+
+.about-logo-frame {
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 5rem;
+  padding: 0.5rem 0.75rem;
+  background: #fff;
+  border: 1px solid var(--bs-border-color, #dee2e6);
+  border-radius: 0.375rem;
+}
+
+.about-logo {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+/* CTSI is a dense mark; IMSC has baked-in padding — balance optical size. */
+.about-logo-ctsi {
+  height: 1.75rem;
+}
+
+.about-logo-imsc {
+  height: 4.6rem;
 }
 </style>
