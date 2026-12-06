@@ -5,6 +5,7 @@ import DatasetCatalogCard from '@/components/home/DatasetCatalogCard.vue';
 import WelcomeNextSteps from '@/components/home/WelcomeNextSteps.vue';
 import { storeToRefs } from 'pinia';
 import { useUserStore } from '@/stores/user';
+import { useTeamContext } from '@/composables/useTeamContext';
 import {
   getAdminNextStepCards,
   dismissAdminNextSteps,
@@ -13,9 +14,11 @@ import {
 
 const userStore = useUserStore();
 const { user } = storeToRefs(userStore);
+const { activeLab } = useTeamContext();
 const adminNextStepCards = computed(() =>
   getAdminNextStepCards({
     hasTeam: (user.value?.team_memberships || []).length > 0,
+    labName: activeLab.value?.name || '',
   })
 );
 

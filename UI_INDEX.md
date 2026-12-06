@@ -3,7 +3,7 @@
 Structural map of `w4h-app` for agents and humans. **Index only** — not feature docs.
 
 - Regenerate: `npm run index:ui`
-- Generated: 2026-12-04
+- Generated: 2026-12-06
 - Do not hand-edit the lists below; change code, then re-run the script.
 
 ## Orientation
@@ -36,6 +36,7 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 | `/projects/:id` | projectWorkspace | `views/ProjectWorkspaceView.vue` | auth |
 | `/contributions` | contributions | `views/ContributionsView.vue` | auth |
 | `/contributions/:slug` | contributionDetail | `views/ContributionDetailView.vue` | auth |
+| `/team/modules/:slug` | teamModuleDetail | `views/TeamModuleDetailView.vue` | auth |
 | `/packages` | — | `→ /contributions` | — |
 | `/packages/:slug` | contributionDetail | `—` | — |
 | `/userProfileEdit` | userProfileEdit | `views/UserProfileEdit.vue` | auth |
@@ -74,7 +75,7 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 | `/admin/usersEdit/:email` | usersEdit | `views/admin/UsersEdit.vue` | auth, teamAdmin |
 | `/:pathMatch(.*)*` | not-found | `views/LoginView.vue` | guest |
 
-## Views (37)
+## Views (38)
 
 ### `src/views/`
 - AcceptInviteView.vue
@@ -89,6 +90,7 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 - ProjectWorkspaceView.vue
 - RequestAccessVerifyView.vue
 - RequestAccessView.vue
+- TeamModuleDetailView.vue
 - TeamSettingsView.vue
 - UserProfileEdit.vue
 
@@ -119,7 +121,7 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 ### `src/views/docs/`
 - DocsView.vue
 
-## Components (61)
+## Components (65)
 
 ### `src/components/`
 - AboutModal.vue
@@ -141,6 +143,7 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 - GlobalChatPanel.vue
 - GuestAuthLayout.vue
 - InstallRecoveryCard.vue
+- InviteRolePicks.vue
 - MailSettingsCard.vue
 - MdDocEditable.vue
 - NavBar.vue
@@ -159,6 +162,9 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 - ContributionKindBadges.vue
 - ContributionRolesNote.vue
 
+### `src/components/dataset/`
+- DatasetClearDataModal.vue
+
 ### `src/components/home/`
 - AdminLabHome.vue
 - DatasetCatalogCard.vue
@@ -173,6 +179,8 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 - CategoryPicker.vue
 - CohortAnalyticsPanel.vue
 - CohortLineChart.vue
+- FilePeekPane.vue
+- ImportFileTable.vue
 - OwningTeamPanel.vue
 - ProjectAdminPanel.vue
 - ProjectAnalyticsPanel.vue
@@ -200,6 +208,6 @@ Shells: app (`NavBar`) vs Platform Admin (`AdminNavBar`). Project workspace: `Pr
 
 **Stores:** `stores/chat.js`, `stores/counter.js`, `stores/ui.js`, `stores/user.js`
 
-**Utils:** `utils/api.js`, `utils/browserCredentials.js`, `utils/cards.js`, `utils/chatMarkdown.js`, `utils/chatReply.js`, `utils/clientUsage.js`, `utils/contributionKinds.js`, `utils/defs.js`, `utils/docMedia.js`, `utils/docsHeadingId.js`, `utils/format.js`, `utils/fs.js`, `utils/importerDetect.js`, `utils/importerSlugForDataset.js`, `utils/loginRemember.js`, `utils/pageCategories.js`, `utils/password-validator.js`, `utils/projectAnalyses.js`, `utils/release.js`, `utils/roles.js`, `utils/toc.js`
+**Utils:** `utils/api.js`, `utils/browserCredentials.js`, `utils/cards.js`, `utils/chatMarkdown.js`, `utils/chatReply.js`, `utils/clientUsage.js`, `utils/columnProfile.js`, `utils/contributionKinds.js`, `utils/defs.js`, `utils/docMedia.js`, `utils/docsHeadingId.js`, `utils/dumpProfile.js`, `utils/format.js`, `utils/fs.js`, `utils/importerDetect.js`, `utils/importerSlugForDataset.js`, `utils/knownWearables.js`, `utils/loginRemember.js`, `utils/pageCategories.js`, `utils/password-validator.js`, `utils/projectAnalyses.js`, `utils/release.js`, `utils/roles.js`, `utils/textPeek.js`, `utils/toc.js`
 
 **Composables:** `composables/useDictation.js`, `composables/useDocsAudience.js`, `composables/useDocTypes.js`, `composables/useProjectNav.js`, `composables/useTeamContext.js`, `composables/useVgtTheme.js`

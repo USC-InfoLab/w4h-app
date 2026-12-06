@@ -91,7 +91,7 @@ const nextSteps = computed(() => {
     steps.push({
       title: 'Load tables',
       text: props.canManage
-        ? `${needsIngest.value.length === 1 ? 'One dataset still needs ingest' : `${needsIngest.value.length} datasets still need ingest`}. Open it and choose Import…`
+        ? `${needsIngest.value.length === 1 ? 'One dataset still needs ingest' : `${needsIngest.value.length} datasets still need ingest`}. Open it and drop your export on the dataset card.`
         : 'Some linked datasets have no tables yet. Ask an Admin to load them.',
       section: 'overview',
       label: 'Open project datasets',
@@ -124,9 +124,7 @@ const nextSteps = computed(() => {
 
   steps.push({
     title: 'Project people',
-    text: props.canManage
-      ? 'Invite members. Dataset data follows project membership, not team membership alone.'
-      : 'Who is on this project.',
+    text: 'Who is on this project. Admins manage people from Admin home.',
     section: 'people',
     label: 'Open project people',
   });

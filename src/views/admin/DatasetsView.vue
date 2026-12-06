@@ -88,13 +88,13 @@
           </div>
         </div>
         <button
-          v-if="dataset.source_kind === 'local' && isActiveProjectAdmin"
+          v-if="canEditDataset(dataset)"
           class="btn btn-sm btn-outline-primary flex-shrink-0"
           @click="goEdit(dataset.id)"
         >
           Edit
         </button>
-        <span v-else-if="dataset.source_kind === 'local'" class="small text-muted flex-shrink-0">
+        <span v-else-if="isOwnedCatalogRow(dataset)" class="small text-muted flex-shrink-0">
           View only
         </span>
         <span v-else class="small text-muted flex-shrink-0">
@@ -129,14 +129,20 @@ import { useRouter } from 'vue-router';
 import { api, authHeaders } from '@/utils/api';
 import { useUserStore } from '@/stores/user';
 import { canManageTeam } from '@/utils/roles';
-import { useTeamContext } from '@/composables/useTeamContext';
 
 const router = useRouter();
 const userStore = useUserStore();
-const { isActiveProjectAdmin } = useTeamContext();
 const canAddDataset = computed(() =>
   canManageTeam(userStore.user?.role, userStore.user?.caps)
 );
+
+function isOwnedCatalogRow(dataset) {
+  return dataset?.source_kind === 'local' || !dataset?.source_kind;
+}
+
+function canEditDataset(dataset) {
+  return canAddDataset.value && isOwnedCatalogRow(dataset);
+}
 const datasets = ref([]);
 const loading = ref(true);
 const errorMessage = ref('');

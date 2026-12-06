@@ -82,12 +82,23 @@
           live
         />
         <div
+          v-if="streamThinking"
+          class="phi-thinking"
+          role="status"
+          aria-live="polite"
+        >{{ streamThinking }}</div>
+        <div
           v-if="streamVisible"
           class="phi-bubble phi-bubble--assistant rounded px-3 py-2 mb-1"
           v-html="renderChatMarkdown(streamVisible)"
         ></div>
-        <div class="text-muted small fst-italic" role="status" aria-live="polite">
-          <span class="spinner-border spinner-border-sm me-1"></span>{{ streamVisible ? 'Writing…' : 'Thinking…' }}
+        <div
+          v-if="!streamThinking && !streamVisible"
+          class="text-muted small"
+          role="status"
+          aria-live="polite"
+        >
+          <span class="spinner-border spinner-border-sm me-1"></span>
         </div>
       </div>
     </div>
@@ -112,9 +123,9 @@
               @click="dismissChip(chip.key)"
             ><i class="bi bi-x" aria-hidden="true"></i></button>
           </span>
-          <span v-for="(f, fi) in files" :key="`file-${fi}`" class="phi-chip" :title="f.name">
-            <i class="bi bi-file-earmark-text" aria-hidden="true"></i>
-            <span class="text-truncate">{{ f.name }}</span>
+          <span v-for="(f, fi) in files" :key="`file-${fi}`" class="phi-chip" :title="f.dump ? `Profile of ${f.name} (headers only)` : f.name">
+            <i :class="f.dump ? 'bi bi-file-earmark-spreadsheet' : 'bi bi-file-earmark-text'" aria-hidden="true"></i>
+            <span class="text-truncate">{{ f.dump ? `Profile: ${f.name}` : f.name }}</span>
             <button
               type="button"
               class="phi-chip-dismiss"
@@ -124,20 +135,38 @@
             ><i class="bi bi-x" aria-hidden="true"></i></button>
           </span>
         </div>
-        <input ref="fileInputEl" type="file" class="d-none" multiple accept=".txt,.md" @change="onFilesPicked">
+        <input ref="fileInputEl" type="file" class="d-none" multiple accept=".txt,.md,.csv,.tsv,.zip,text/csv,application/zip" @change="onFilesPicked">
+        <input ref="folderInputEl" type="file" class="d-none" multiple webkitdirectory @change="onFilesPicked">
+        <div v-if="slashHits.length" class="phi-slash-menu shadow-sm" role="listbox" aria-label="Slash commands">
+          <button
+            v-for="(cmd, i) in slashHits"
+            :key="cmd.id"
+            type="button"
+            class="phi-add-item"
+            :class="{ 'is-on': i === slashIndex }"
+            role="option"
+            :aria-selected="i === slashIndex"
+            @mousedown.prevent
+            @click.prevent="runSlash(cmd.id)"
+          >
+            <span>
+              <strong>{{ cmd.name }}</strong>
+              <span class="phi-pick-hint">{{ cmd.hint }}</span>
+            </span>
+          </button>
+        </div>
         <textarea
           ref="inputEl"
           v-model="input"
           class="phi-chat-composer-input"
           rows="1"
           :placeholder="placeholder"
-          :disabled="!available"
-          title="Enter to send · Shift+Enter for a new line · ↑ / ↓ for earlier questions"
+          title="Enter to send · Shift+Enter for a new line · ↑ / ↓ for earlier questions · /usage for quota"
           @input="onComposerInput"
           @keydown="onInputKeydown"
           @paste="onPaste"
         ></textarea>
-        <div class="d-flex align-items-center">
+        <div ref="pickBarEl" class="d-flex align-items-center gap-1">
           <div ref="addMenuWrap" class="phi-add" @keydown.esc.stop="addMenuOpen = false">
             <button
               type="button"
@@ -146,11 +175,14 @@
               title="Add files or context"
               aria-label="Add files or context"
               :disabled="!available"
-              @click="addMenuOpen = !addMenuOpen"
+              @click="pickOpen = ''; addMenuOpen = !addMenuOpen"
             ><i class="bi bi-plus-lg" aria-hidden="true"></i></button>
             <div v-if="addMenuOpen" class="phi-add-menu shadow-sm">
               <button type="button" class="phi-add-item" @click="pickFiles">
-                <i class="bi bi-upload" aria-hidden="true"></i><span>Upload text or Markdown</span>
+                <i class="bi bi-upload" aria-hidden="true"></i><span>Choose files (text, CSV, or zip)</span>
+              </button>
+              <button type="button" class="phi-add-item" @click="pickFolder">
+                <i class="bi bi-folder2-open" aria-hidden="true"></i><span>Choose folder</span>
               </button>
               <div class="phi-add-heading">Add context</div>
               <div v-if="!removedChips.length" class="phi-add-note">Everything on this page is already shared.</div>
@@ -163,9 +195,76 @@
               ><i :class="chip.icon" aria-hidden="true"></i><span class="text-truncate">{{ chip.title }}</span></button>
             </div>
           </div>
+          <div class="phi-pick ms-auto" @keydown.esc.stop="pickOpen = ''">
+            <button
+              type="button"
+              class="phi-pick-btn"
+              :aria-expanded="pickOpen === 'kind'"
+              title="Agent can look up data and propose actions. Ask only answers."
+              :disabled="!available"
+              @click="togglePick('kind')"
+            >
+              {{ selectedKind === 'ask' ? 'Ask' : 'Agent' }}
+              <i class="bi bi-chevron-down" aria-hidden="true"></i>
+            </button>
+            <div v-if="pickOpen === 'kind'" class="phi-add-menu phi-pick-menu shadow-sm" @mousedown.stop>
+              <button type="button" class="phi-add-item" :class="{ 'is-on': selectedKind !== 'ask' }" @click="chooseKind('agent')">
+                <span><strong>Agent</strong><span class="phi-pick-hint">Look up data and propose actions</span></span>
+              </button>
+              <button type="button" class="phi-add-item" :class="{ 'is-on': selectedKind === 'ask' }" @click="chooseKind('ask')">
+                <span><strong>Ask</strong><span class="phi-pick-hint">Answer only, no tools</span></span>
+              </button>
+            </div>
+          </div>
+          <div class="phi-pick" @keydown.esc.stop="pickOpen = ''">
+            <button
+              type="button"
+              class="phi-pick-btn"
+              :aria-expanded="pickOpen === 'model'"
+              title="Claude model for this chat"
+              :disabled="!modelOptions.length"
+              @click="togglePick('model')"
+            >
+              {{ currentModelLabel }}
+              <i class="bi bi-chevron-down" aria-hidden="true"></i>
+            </button>
+            <div v-if="pickOpen === 'model'" class="phi-add-menu phi-pick-menu shadow-sm" @mousedown.stop>
+              <button
+                v-for="m in modelOptions"
+                :key="m.id"
+                type="button"
+                class="phi-add-item"
+                :class="{ 'is-on': selectedModel === m.id }"
+                @click="chooseModel(m.id)"
+              >{{ shortModelName(m) }}</button>
+            </div>
+          </div>
+          <div v-if="effortOptions.length" class="phi-pick" @keydown.esc.stop="pickOpen = ''">
+            <button
+              type="button"
+              class="phi-pick-btn"
+              :aria-expanded="pickOpen === 'effort'"
+              title="How much effort Claude spends on the answer"
+              @click="togglePick('effort')"
+            >
+              {{ currentEffortLabel }}
+              <i class="bi bi-chevron-down" aria-hidden="true"></i>
+            </button>
+            <div v-if="pickOpen === 'effort'" class="phi-add-menu phi-pick-menu phi-pick-menu--end shadow-sm" @mousedown.stop>
+              <button type="button" class="phi-add-item" :class="{ 'is-on': !selectedEffort }" @click="chooseEffort('')">Default</button>
+              <button
+                v-for="e in effortOptions"
+                :key="e.id"
+                type="button"
+                class="phi-add-item"
+                :class="{ 'is-on': selectedEffort === e.id }"
+                @click="chooseEffort(e.id)"
+              >{{ e.name }}</button>
+            </div>
+          </div>
           <button
             type="button"
-            class="phi-add-btn ms-auto me-1"
+            class="phi-add-btn me-1"
             :class="{ 'phi-mic-on': listening }"
             :disabled="!available || loading || preparing"
             :title="micTitle"
@@ -188,9 +287,9 @@
             v-else
             type="button"
             class="phi-chat-send"
-            :disabled="!available || (!input.trim() && !files.length)"
+            :disabled="slashHits.length ? false : (!available || (!input.trim() && !files.length))"
             title="Send (Enter)"
-            @click="send()"
+            @click="slashHits.length ? runSlash(slashHits[slashIndex]?.id || slashHits[0].id) : send()"
           >
             <i class="bi bi-arrow-up"></i>
           </button>
@@ -234,6 +333,9 @@ import { useDictation } from '@/composables/useDictation';
 import ChatAgentTurn from '@/components/ChatAgentTurn.vue';
 import { renderChatMarkdown, rewriteChatHref } from '@/utils/chatMarkdown';
 import {
+  expandDumpSources, filesFromDataTransfer, profileDumpFile, summarizeDumpProfiles,
+} from '@/utils/dumpProfile';
+import {
   finalSseEvent, makeSseReader, parseChatReply, parseErrorData, visibleStreamText,
 } from '@/utils/chatReply';
 
@@ -264,13 +366,23 @@ const route = useRoute();
 const router = useRouter();
 const { activeProject } = useTeamContext();
 const { user } = storeToRefs(userStore);
-const { status, activeMessages, activeConversation } = storeToRefs(chatStore);
+const {
+  status,
+  activeMessages,
+  activeConversation,
+  selectedKind,
+  selectedModel,
+  selectedEffort,
+  modelOptions,
+  effortOptions,
+} = storeToRefs(chatStore);
 
 const input = ref('');
 const loading = ref(false);
 const error = ref('');
 const errorDetail = ref('');
 const streamText = ref('');
+const streamThinking = ref('');
 // Agent steps and their results (tables, confirm cards) for this session only: row values are
 // never stored in the conversation or sent back to the model.
 const liveSteps = ref([]);
@@ -279,11 +391,12 @@ const turnExtras = ref({});
 function turnKey(i) {
   return `${activeConversation.value?.id || ''}:${i}`;
 }
-// Text files for the next question only; w4h-api scans them and rejects data rows.
-const MAX_FILES = 5;
+// Text files or PHI-obscured dump profiles for the next question only (never CSV rows).
+const MAX_FILES = 12;
 const MAX_FILE_BYTES = 100_000;
 const files = ref([]);
 const fileInputEl = ref(null);
+const folderInputEl = ref(null);
 const dragOver = ref(false);
 const {
   listening, preparing, error: speechError, toggle: toggleDictation, cancel: cancelDictation,
@@ -306,6 +419,12 @@ const PHI_REASONS = {
 };
 const addMenuOpen = ref(false);
 const addMenuWrap = ref(null);
+const pickBarEl = ref(null);
+const pickOpen = ref('');
+const slashIndex = ref(0);
+const SLASH_COMMANDS = [
+  { id: 'usage', name: '/usage', hint: 'This lab’s quota and billing this month' },
+];
 const dismissed = ref(new Set());
 const historyEl = ref(null);
 const inputEl = ref(null);
@@ -326,6 +445,11 @@ const replies = computed(() => messages.value.map((m) => parseChatReply(m.conten
 const streamVisible = computed(() => visibleStreamText(streamText.value));
 const available = computed(() => !!status.value?.available);
 
+function shortModelName(m) {
+  const name = String(m?.name || m?.id || '').replace(/^Claude\s+/i, '');
+  return name || m?.id || 'Model';
+}
+
 const emptyHint = computed(() => (isAdminUI.value
   ? 'Ask how to set up and run the platform. For example:'
   : 'Ask about using W4H, importing data, IRB drafting or analysis. For example:'));
@@ -333,7 +457,102 @@ const sampleQuestions = computed(() => {
   if (isAdminUI.value) return samples.admin;
   return activeProject.value?.id ? samples.project : samples.app;
 });
-const placeholder = 'Ask anything about W4H…';
+const placeholder = computed(() => (
+  selectedKind.value === 'ask' || isAdminUI.value
+    ? 'Ask anything about W4H…'
+    : 'Ask or do something in this project…'
+));
+
+const currentModelLabel = computed(() => {
+  const m = modelOptions.value.find((row) => row.id === selectedModel.value);
+  return m ? shortModelName(m) : 'Model';
+});
+
+const currentEffortLabel = computed(() => {
+  const e = effortOptions.value.find((row) => row.id === selectedEffort.value);
+  return e?.name || 'Default';
+});
+
+function togglePick(id) {
+  addMenuOpen.value = false;
+  pickOpen.value = pickOpen.value === id ? '' : id;
+}
+
+const slashHits = computed(() => {
+  const raw = String(input.value || '');
+  if (!raw.startsWith('/') || raw.includes('\n') || /\s/.test(raw)) return [];
+  const q = raw.toLowerCase();
+  return SLASH_COMMANDS.filter((c) => c.name.startsWith(q));
+});
+
+watch(slashHits, (hits) => {
+  if (!hits.length) slashIndex.value = 0;
+  else if (slashIndex.value >= hits.length) slashIndex.value = hits.length - 1;
+});
+
+function formatTokens(n) {
+  return (Number(n) || 0).toLocaleString();
+}
+
+function usageMarkdown() {
+  const s = status.value || {};
+  const q = s.quota || {};
+  const team = s.team || {};
+  const byok = s.billing_source === 'byok' || team.has_key;
+  const lines = ['**Chat usage this month**'];
+  if (byok) {
+    const prefix = team.key_prefix ? ` (${team.key_prefix})` : '';
+    lines.push(`Lab key${prefix} — this lab pays Anthropic.`);
+    if (q.byok_used != null) lines.push(`Tokens: **${formatTokens(q.byok_used)}**. Not drawing platform credits.`);
+    else lines.push('Not drawing platform credits.');
+  } else if (q.limit != null) {
+    lines.push(`Platform credits: **${formatTokens(q.used)}** / ${formatTokens(q.limit)} tokens (${formatTokens(q.remaining)} left).`);
+  } else if (q.used != null) {
+    lines.push(`Platform credits: **${formatTokens(q.used)}** tokens · no monthly cap.`);
+  } else {
+    lines.push(s.error || 'No lab quota in this context. Open a project, or use Platform Admin → Usage.');
+  }
+  if (isAdminUI.value) lines.push('See [Usage](/admin/usage).');
+  else if (s.can_manage_team) lines.push('Key and member usage: [Lab settings](/lab/settings).');
+  else lines.push('An Admin can change the lab key under Lab settings.');
+  return lines.join('\n\n');
+}
+
+async function runSlash(id) {
+  if (id !== 'usage') return;
+  slashIndex.value = 0;
+  input.value = '';
+  nextTick(resizeInput);
+  const conv = chatStore.activeConversation;
+  if (!conv) return;
+  try {
+    await refreshStatus();
+  } catch {
+    /* refreshStatus already stores an error status */
+  }
+  conv.messages = [
+    ...(conv.messages || []),
+    { role: 'user', content: '/usage', local: true },
+    { role: 'assistant', content: usageMarkdown(), local: true },
+  ];
+  await nextTick();
+  scrollToBottom();
+}
+
+function chooseKind(kind) {
+  chatStore.setKind(kind);
+  pickOpen.value = '';
+}
+
+function chooseModel(id) {
+  chatStore.setModel(id);
+  pickOpen.value = '';
+}
+
+function chooseEffort(id) {
+  chatStore.setEffort(id);
+  pickOpen.value = '';
+}
 
 /** "adminProjectsEdit" → "Admin projects edit". */
 const routeLabel = computed(() => {
@@ -370,19 +589,43 @@ function restoreChip(key) {
 
 async function addFiles(list) {
   error.value = '';
-  for (const file of Array.from(list || [])) {
-    if (!/\.(txt|md)$/i.test(file.name)) {
-      error.value = `${file.name}: only text (.txt) and Markdown (.md) files. Images, PDFs and data files cannot be checked for PHI.`;
-    } else if (files.value.length >= MAX_FILES) {
-      error.value = `Attach up to ${MAX_FILES} files per question.`;
-    } else if (file.size > MAX_FILE_BYTES) {
-      error.value = `${file.name} is too long (100 KB at most).`;
-    } else {
-      try {
-        files.value.push({ name: file.name, text: await file.text() });
-      } catch {
-        error.value = `Could not read ${file.name}.`;
+  const arr = Array.from(list || []);
+  try {
+    const { csvs, skipped, truncated } = await expandDumpSources(arr);
+    const profiles = [];
+    for (const csv of csvs) profiles.push(await profileDumpFile(csv));
+    const grouped = summarizeDumpProfiles(profiles);
+    for (const profile of grouped) {
+      if (files.value.length >= MAX_FILES) {
+        error.value = `Attach up to ${MAX_FILES} items per question.`;
+        break;
       }
+      const n = profile.file_count || 1;
+      const label = n > 1 ? `${n}× ${profile.name}` : profile.name;
+      files.value.push({ name: label, dump: true, profile });
+    }
+    if (truncated) {
+      error.value = 'Profiled the first 40 CSVs in this dump (same headers are grouped).';
+    } else if (skipped && !csvs.length) {
+      error.value = 'No CSV or TSV in that dump. Drop files, a folder, or a zip of CSVs.';
+    }
+  } catch (e) {
+    error.value = e.message || 'Could not read that dump.';
+  }
+  for (const file of arr) {
+    if (!/\.(txt|md)$/i.test(file.name)) continue;
+    if (files.value.length >= MAX_FILES) {
+      error.value = `Attach up to ${MAX_FILES} items per question.`;
+      break;
+    }
+    if (file.size > MAX_FILE_BYTES) {
+      error.value = `${file.name} is too long (100 KB at most).`;
+      continue;
+    }
+    try {
+      files.value.push({ name: file.name, text: await file.text() });
+    } catch {
+      error.value = `Could not read ${file.name}.`;
     }
   }
 }
@@ -390,6 +633,11 @@ async function addFiles(list) {
 function pickFiles() {
   addMenuOpen.value = false;
   fileInputEl.value?.click();
+}
+
+function pickFolder() {
+  addMenuOpen.value = false;
+  folderInputEl.value?.click();
 }
 
 async function onFilesPicked(event) {
@@ -410,15 +658,17 @@ function onDragOver(event) {
   dragOver.value = true;
 }
 
-function onDrop(event) {
+async function onDrop(event) {
   dragOver.value = false;
-  if (!event.dataTransfer?.files?.length) return;
   event.preventDefault();
-  if (available.value) addFiles(event.dataTransfer.files);
+  if (!available.value) return;
+  const list = await filesFromDataTransfer(event.dataTransfer);
+  if (list.length) addFiles(list);
 }
 
 function closeAddMenuOnOutside(event) {
   if (addMenuOpen.value && !addMenuWrap.value?.contains(event.target)) addMenuOpen.value = false;
+  if (pickOpen.value && !pickBarEl.value?.contains(event.target)) pickOpen.value = '';
 }
 
 // Each question remembers where it was asked, so the assistant can be told when the user
@@ -483,7 +733,10 @@ function resizeInput() {
   const el = inputEl.value;
   if (!el) return;
   el.style.height = 'auto';
-  el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  const max = 160;
+  const next = Math.min(el.scrollHeight, max);
+  el.style.height = `${next}px`;
+  el.style.overflowY = el.scrollHeight > max ? 'auto' : 'hidden';
 }
 
 // Terminal-style recall of earlier questions in this conversation: ↑ / ↓ in the composer.
@@ -543,6 +796,29 @@ function onInputKeydown(e) {
     e.stopPropagation();
     stopAnswer();
     return;
+  }
+  if (slashHits.value.length) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      slashIndex.value = (slashIndex.value + 1) % slashHits.value.length;
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      slashIndex.value = (slashIndex.value - 1 + slashHits.value.length) % slashHits.value.length;
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      input.value = '';
+      nextTick(resizeInput);
+      return;
+    }
+    if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+      e.preventDefault();
+      runSlash(slashHits.value[slashIndex.value]?.id || slashHits.value[0].id);
+      return;
+    }
   }
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();
@@ -618,7 +894,18 @@ function onStreamEvent(ev) {
       ? liveSteps.value.map((x, j) => (j === idx ? step : x))
       : [...liveSteps.value, step];
     if (ev.ui) liveArtifacts.value = [...liveArtifacts.value, { ...ev.ui, tool: ev.name, step_id: ev.id }];
+    if (ev.ui?.kind === 'module_draft' && chatStore.activeConversation) {
+      const files = {};
+      for (const f of ev.ui.files || []) files[f.path] = true;
+      chatStore.activeConversation.draftFiles = files;
+    }
     if (nearBottom()) nextTick(scrollToBottom);
+    return;
+  }
+  if (ev.type === 'thinking') {
+    const follow = nearBottom();
+    streamThinking.value += ev.text || '';
+    if (follow) nextTick(scrollToBottom);
     return;
   }
   if (ev.type !== 'delta') return;
@@ -670,7 +957,9 @@ async function send(preset, { confirmed = false, reviewedFiles = null } = {}) {
   // A clicked suggestion leaves the draft and its files in place.
   const sentFiles = reviewedFiles || (preset ? [] : [...files.value]);
   const text = String(preset || input.value || '').trim()
-    || (sentFiles.length ? 'Please look at the attached file.' : '');
+    || (sentFiles.some((f) => f.dump)
+      ? 'Draft an importer from this dump profile (headers and types only).'
+      : sentFiles.length ? 'Please look at the attached file.' : '');
   if (!text || loading.value || !available.value) return;
   const conv = chatStore.activeConversation;
   if (!conv) return;
@@ -678,7 +967,10 @@ async function send(preset, { confirmed = false, reviewedFiles = null } = {}) {
   cancelDictation();
   const ctx = questionContext();
   ctx.pills.push(...sentFiles.map((f, i) => ({
-    key: `file-${i}`, icon: 'bi bi-file-earmark-text', label: f.name, title: `File: ${f.name}`,
+    key: `file-${i}`,
+    icon: f.dump ? 'bi bi-file-earmark-spreadsheet' : 'bi bi-file-earmark-text',
+    label: f.dump ? `Profile: ${f.name}` : f.name,
+    title: f.dump ? `PHI-obscured profile of ${f.name}` : `File: ${f.name}`,
   })));
   const askedFrom = [...(conv.messages || [])].reverse().find((m) => m.role === 'user')?.ctx;
 
@@ -694,9 +986,11 @@ async function send(preset, { confirmed = false, reviewedFiles = null } = {}) {
   recallDraft = '';
   nextTick(resizeInput);
   streamText.value = '';
+  streamThinking.value = '';
   liveSteps.value = [];
   liveArtifacts.value = [];
   addMenuOpen.value = false;
+  pickOpen.value = '';
   conv.messages = [...(conv.messages || []), { role: 'user', content: text, ctx }];
   loading.value = true;
   stoppedByUser = false;
@@ -707,11 +1001,19 @@ async function send(preset, { confirmed = false, reviewedFiles = null } = {}) {
   try {
     const payload = {
       conversation_id: conv.id,
-      messages: conv.messages.map(({ role, content }) => ({ role, content })),
+      messages: conv.messages
+        .filter((m) => !m.local)
+        .map(({ role, content }) => ({ role, content })),
       previous_context: changedContext(askedFrom, ctx),
       ...contextPayload(),
     };
-    if (sentFiles.length) payload.attachments = sentFiles;
+    if (selectedModel.value) payload.model = selectedModel.value;
+    if (selectedEffort.value) payload.effort = selectedEffort.value;
+    payload.agent = selectedKind.value !== 'ask';
+    const textFiles = sentFiles.filter((f) => !f.dump);
+    const dumpFiles = sentFiles.filter((f) => f.dump && f.profile);
+    if (textFiles.length) payload.attachments = textFiles.map(({ name, text }) => ({ name, text }));
+    if (dumpFiles.length) payload.dump_profiles = dumpFiles.map((f) => f.profile);
     if (confirmed) payload.confirm_not_phi = true;
     const done = await postChat(payload);
     // Closed or switched tabs while waiting: store the answer without pulling the user back.
@@ -741,6 +1043,7 @@ async function send(preset, { confirmed = false, reviewedFiles = null } = {}) {
   } finally {
     loading.value = false;
     streamText.value = '';
+    streamThinking.value = '';
     liveSteps.value = [];
     liveArtifacts.value = [];
     answerAbort = null;
@@ -786,10 +1089,22 @@ onBeforeUnmount(() => {
 .phi-bubble {
   max-width: 90%;
   text-align: left;
+  overflow-x: auto;
 }
 .phi-bubble--user {
   background: var(--bs-primary);
   color: var(--bs-white);
+}
+.phi-thinking {
+  white-space: pre-wrap;
+  color: var(--bs-secondary-color);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  max-height: 10rem;
+  overflow: auto;
+  margin: 0 0 0.5rem;
+  padding: 0.15rem 0 0.15rem 0.65rem;
+  border-left: 2px solid var(--bs-border-color);
 }
 .phi-bubble--assistant {
   border: 1px solid var(--bs-border-color);
@@ -911,9 +1226,9 @@ onBeforeUnmount(() => {
 }
 .phi-add-menu {
   position: absolute;
-  bottom: 100%;
+  bottom: calc(100% + 0.25rem);
   left: 0;
-  z-index: 5;
+  z-index: 20;
   width: 15rem;
   padding: 0.25rem;
   border: 1px solid var(--bs-border-color);
@@ -944,10 +1259,18 @@ onBeforeUnmount(() => {
   padding: 0.5rem 0.75rem 0.75rem;
 }
 .phi-chat-composer {
+  position: relative;
   border: 1px solid var(--bs-border-color);
   border-radius: 0.75rem;
   background: var(--bs-secondary-bg);
   padding: 0.5rem 0.65rem 0.45rem;
+}
+.phi-slash-menu {
+  margin-bottom: 0.35rem;
+  padding: 0.25rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.5rem;
+  background: var(--bs-body-bg);
 }
 .phi-chat-composer-input {
   width: 100%;
@@ -956,10 +1279,59 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--bs-body-color);
   resize: none;
+  overflow-y: hidden;
   min-height: 1.5rem;
   max-height: 10rem;
   font-size: 0.875rem;
   line-height: 1.45;
+}
+.phi-pick {
+  position: relative;
+}
+.phi-pick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  max-width: 7.5rem;
+  height: 1.75rem;
+  margin: 0;
+  padding: 0 0.2rem;
+  border: none;
+  background: transparent;
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phi-pick-btn:hover:not(:disabled),
+.phi-pick-btn:focus-visible,
+.phi-pick-btn[aria-expanded="true"] {
+  color: var(--bs-body-color);
+}
+.phi-pick-btn .bi {
+  font-size: 0.65rem;
+  opacity: 0.7;
+}
+.phi-pick-menu {
+  left: 0;
+  right: auto;
+  width: max-content;
+  min-width: 11rem;
+}
+.phi-pick-menu--end {
+  left: auto;
+  right: 0;
+}
+.phi-pick-hint {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 400;
+  color: var(--bs-secondary-color);
+}
+.phi-add-item.is-on {
+  background: var(--bs-secondary-bg);
 }
 .phi-chat-send {
   display: inline-flex;

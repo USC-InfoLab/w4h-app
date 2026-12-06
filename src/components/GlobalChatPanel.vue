@@ -3,10 +3,12 @@
     <aside
       v-if="chatStore.canUseChat && chatStore.open"
       class="global-chat-panel"
+      :class="{ 'is-fullscreen': chatStore.fullscreen }"
       :style="panelStyle"
       aria-label="PHI-safe AI chat"
     >
       <div
+        v-if="!chatStore.fullscreen"
         class="global-chat-resize"
         title="Drag to resize"
         @mousedown="onSplitterMouseDown"
@@ -42,6 +44,26 @@
           </div>
 
           <div class="global-chat-actions">
+            <button
+              v-if="hasDraftFiles"
+              type="button"
+              class="global-chat-icon-btn"
+              title="Download prototype zip"
+              aria-label="Download prototype zip"
+              @click="chatStore.downloadDraftZip()"
+            >
+              <i class="bi bi-download"></i>
+            </button>
+            <button
+              type="button"
+              class="global-chat-icon-btn"
+              :title="chatStore.fullscreen ? 'Exit full screen' : 'Full screen'"
+              :aria-label="chatStore.fullscreen ? 'Exit full screen' : 'Full screen'"
+              :aria-pressed="chatStore.fullscreen"
+              @click="chatStore.toggleFullscreen()"
+            >
+              <i :class="chatStore.fullscreen ? 'bi bi-fullscreen-exit' : 'bi bi-arrows-fullscreen'"></i>
+            </button>
             <button
               type="button"
               class="global-chat-icon-btn"
@@ -175,9 +197,16 @@ const itemMenuPinned = computed(() => {
   return !!chatStore.conversations.find((c) => c.id === itemMenu.value)?.pinned;
 });
 
-const panelStyle = computed(() => ({
-  width: isMobile.value ? '100vw' : `${width.value}px`,
-}));
+const panelStyle = computed(() => (
+  (isMobile.value || chatStore.fullscreen)
+    ? { width: '100%', height: '100%' }
+    : { width: `${width.value}px` }
+));
+
+const hasDraftFiles = computed(() => {
+  const files = chatStore.activeConversation?.draftFiles;
+  return !!(files && Object.keys(files).length);
+});
 
 const filteredGroups = computed(() => {
   const q = historyQuery.value.trim().toLowerCase();
@@ -318,6 +347,7 @@ function onKeydown(e) {
   if (e.key === 'Escape') {
     if (itemMenu.value) closeItemMenu();
     else if (historyMenuOpen.value) closeHistoryMenu();
+    else if (chatStore.fullscreen) chatStore.setFullscreen(false);
   }
 }
 
@@ -351,11 +381,31 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-align: left;
 }
+.global-chat-panel.is-fullscreen {
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none;
+  z-index: 2000;
+  border-left: 0;
+  box-shadow: none;
+}
+.global-chat-panel.is-fullscreen :deep(.phi-chat) {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+}
+.global-chat-panel.is-fullscreen :deep(.phi-chat-history) {
+  max-width: none;
+}
+.global-chat-panel.is-fullscreen :deep(.phi-bubble) {
+  max-width: min(72rem, 92%);
+}
 .global-chat-resize {
   position: absolute;
+  left: 0;
   top: 0;
   bottom: 0;
-  left: -3px;
   width: 6px;
   cursor: col-resize;
   z-index: 3;
@@ -430,7 +480,7 @@ onBeforeUnmount(() => {
   width: 1.75rem;
   height: 1.75rem;
   border: 0;
-  border-radius: 0.35rem;
+  gap: 0.2rem;
   background: transparent;
   color: inherit;
   display: inline-flex;

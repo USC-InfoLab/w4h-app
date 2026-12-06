@@ -15,6 +15,36 @@
 
     <ContributionRolesNote />
 
+    <section v-if="activeTeamId && !isSuperAdminUser" class="mb-4">
+      <div class="d-flex justify-content-between align-items-baseline flex-wrap gap-2 mb-2">
+        <h6 class="mb-0">Team modules</h6>
+        <span class="small text-muted">Private to {{ activeTeamName || 'your team' }}. Any contribution kind. Not in the catalog.</span>
+      </div>
+      <div v-if="teamError" class="alert alert-danger py-2">{{ teamError }}</div>
+      <div v-else-if="teamModules.length" class="row g-3 mb-2">
+        <div v-for="row in teamModules" :key="row.slug" class="col-md-6 col-xl-4">
+          <button
+            type="button"
+            class="card h-100 text-start w-100 contribution-card"
+            @click="$router.push({ name: 'teamModuleDetail', params: { slug: row.slug } })"
+          >
+            <div class="card-body">
+              <h6 class="card-title mb-1">{{ row.title || row.slug }}</h6>
+              <div class="small text-muted mb-2">
+                {{ row.slug }}
+                <span class="badge text-bg-secondary ms-1">{{ row.status }}</span>
+                <span class="badge text-bg-secondary ms-1">{{ row.kind || 'sql' }}</span>
+              </div>
+              <p class="small text-muted mb-0">{{ row.summary || 'Team draft · not in the catalog' }}</p>
+            </div>
+          </button>
+        </div>
+      </div>
+      <p v-else class="small text-muted mb-0">
+        None yet. Ask chat to draft a contribution (SQL, CLI, notebook, importer, …), then a team Admin can save it here.
+      </p>
+    </section>
+
     <div class="row g-2 mb-3">
       <div class="col-md-5">
         <label class="visually-hidden" for="contribution-search">Search contributions</label>
@@ -75,8 +105,11 @@
 </template>
 
 <script setup>
-import { onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { api, authHeaders } from '@/utils/api';
+import { isSuperAdmin } from '@/utils/roles';
+import { useUserStore } from '@/stores/user';
+import { useTeamContext } from '@/composables/useTeamContext';
 import ContributionRolesNote from '@/components/contributions/ContributionRolesNote.vue';
 import ContributionKindBadges from '@/components/contributions/ContributionKindBadges.vue';
 
@@ -95,6 +128,11 @@ const kind = ref('');
 const items = ref([]);
 const loading = ref(false);
 const errorMessage = ref('');
+const teamModules = ref([]);
+const teamError = ref('');
+const userStore = useUserStore();
+const { activeTeamId, activeTeamName } = useTeamContext();
+const isSuperAdminUser = computed(() => isSuperAdmin(userStore.user?.role));
 
 async function load() {
   loading.value = true;
@@ -119,7 +157,23 @@ watch([q, kind], () => {
   debounce = setTimeout(load, 200);
 });
 
-onMounted(load);
+async function loadTeam() {
+  teamError.value = '';
+  teamModules.value = [];
+  if (!activeTeamId.value || isSuperAdminUser.value) return;
+  try {
+    const res = await api.get(`/teams/${activeTeamId.value}/modules`, authHeaders());
+    teamModules.value = res.data?.modules || [];
+  } catch (e) {
+    teamError.value = e.response?.data?.error || e.message || 'Could not load team modules.';
+  }
+}
+
+watch(activeTeamId, loadTeam);
+onMounted(() => {
+  load();
+  loadTeam();
+});
 </script>
 
 <style scoped>

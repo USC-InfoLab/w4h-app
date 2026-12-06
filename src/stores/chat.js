@@ -5,6 +5,10 @@ import { api, authHeaders } from '@/utils/api';
 
 const WIDTH_KEY = 'w4h-chat-width';
 const OPEN_KEY = 'w4h-chat-open';
+const FULL_KEY = 'w4h-chat-fullscreen';
+const MODEL_KEY = 'w4h-chat-model';
+const EFFORT_KEY = 'w4h-chat-effort';
+const KIND_KEY = 'w4h-chat-kind';
 const PANEL_MIN = 320;
 const PANEL_MAX = 800;
 
@@ -42,6 +46,7 @@ function mapConv(row, { loaded } = {}) {
     updatedAt: row.updated_at || row.updatedAt || Date.now(),
     titleLocked: !!row.title_locked,
     pinned: !!row.pinned,
+    draftFiles: row.draft_files && typeof row.draft_files === 'object' ? row.draft_files : {},
     loaded: loaded === true,
   };
 }
@@ -50,6 +55,7 @@ export const useChatStore = defineStore('chat', () => {
   const userStore = useUserStore();
 
   const open = ref(false);
+  const fullscreen = ref(localStorage.getItem(FULL_KEY) === '1');
   const historyOpen = ref(false);
   const width = ref(clampWidth(localStorage.getItem(WIDTH_KEY) || 480));
   const conversations = ref([]);
@@ -59,6 +65,52 @@ export const useChatStore = defineStore('chat', () => {
   const hydrating = ref(false);
   const status = ref(null);
   const pageContext = ref(null);
+  const selectedModel = ref(String(localStorage.getItem(MODEL_KEY) || '').trim());
+  const selectedEffort = ref(String(localStorage.getItem(EFFORT_KEY) || '').trim());
+  const selectedKind = ref(localStorage.getItem(KIND_KEY) === 'ask' ? 'ask' : 'agent');
+
+  const modelOptions = computed(() => {
+    const rows = Array.isArray(status.value?.models) ? status.value.models : [];
+    const id = status.value?.model;
+    if (id && !rows.some((m) => m.id === id)) return [{ id, name: id }, ...rows];
+    return rows;
+  });
+
+  const effortOptions = computed(() => (
+    Array.isArray(status.value?.efforts) ? status.value.efforts : []
+  ));
+
+  function setModel(id) {
+    const next = String(id || '').trim();
+    selectedModel.value = next;
+    if (next) localStorage.setItem(MODEL_KEY, next);
+    else localStorage.removeItem(MODEL_KEY);
+  }
+
+  function setEffort(id) {
+    const next = String(id || '').trim();
+    selectedEffort.value = next;
+    if (next) localStorage.setItem(EFFORT_KEY, next);
+    else localStorage.removeItem(EFFORT_KEY);
+  }
+
+  function setKind(kind) {
+    selectedKind.value = kind === 'ask' ? 'ask' : 'agent';
+    localStorage.setItem(KIND_KEY, selectedKind.value);
+  }
+
+  function syncSelectedModel() {
+    const options = modelOptions.value;
+    if (!options.length) return;
+    if (selectedModel.value && options.some((m) => m.id === selectedModel.value)) return;
+    setModel(status.value?.model || options[0].id);
+  }
+
+  function syncSelectedEffort() {
+    const options = effortOptions.value;
+    if (!selectedEffort.value) return;
+    if (options.length && !options.some((e) => e.id === selectedEffort.value)) setEffort('');
+  }
 
   const canUseChat = computed(() => !!userStore.user?.id || !!userStore.user?.email);
 
@@ -111,6 +163,8 @@ export const useChatStore = defineStore('chat', () => {
     const qs = params.toString();
     const res = await api.get(`ai/status${qs ? `?${qs}` : ''}`, authHeaders());
     status.value = res.data;
+    syncSelectedModel();
+    syncSelectedEffort();
     return res.data;
   }
 
@@ -166,6 +220,31 @@ export const useChatStore = defineStore('chat', () => {
   function toggle() {
     ensureHydrated();
     open.value = !open.value;
+  }
+
+  function setFullscreen(on) {
+    fullscreen.value = !!on;
+    localStorage.setItem(FULL_KEY, fullscreen.value ? '1' : '0');
+    syncChatLayout();
+  }
+
+  function toggleFullscreen() {
+    setFullscreen(!fullscreen.value);
+  }
+
+  async function downloadDraftZip() {
+    const id = activeId.value;
+    if (!id) return;
+    const res = await api.get(`ai/conversations/${id}/draft.zip`, {
+      ...authHeaders(),
+      responseType: 'blob',
+    });
+    const url = URL.createObjectURL(res.data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'w4h-prototype-module.zip';
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   function setWidth(next) {
@@ -278,6 +357,7 @@ export const useChatStore = defineStore('chat', () => {
     syncChatLayout();
   }, { immediate: true });
   watch(canUseChat, syncChatLayout);
+  watch(fullscreen, syncChatLayout);
   watch(width, (v) => {
     localStorage.setItem(WIDTH_KEY, String(v));
     document.body.style.setProperty('--w4h-chat-width', `${v}px`);
@@ -285,8 +365,10 @@ export const useChatStore = defineStore('chat', () => {
 
   function syncChatLayout() {
     const on = open.value && canUseChat.value;
-    document.body.classList.toggle('w4h-chat-open', on);
-    if (!on) document.body.style.removeProperty('--w4h-chat-width');
+    const full = on && fullscreen.value;
+    document.body.classList.toggle('w4h-chat-open', on && !full);
+    document.body.classList.toggle('w4h-chat-fullscreen', full);
+    if (!on || full) document.body.style.removeProperty('--w4h-chat-width');
     else document.body.style.setProperty('--w4h-chat-width', `${width.value}px`);
   }
 
@@ -301,6 +383,7 @@ export const useChatStore = defineStore('chat', () => {
 
   return {
     open,
+    fullscreen,
     historyOpen,
     width,
     conversations,
@@ -308,6 +391,14 @@ export const useChatStore = defineStore('chat', () => {
     openTabIds,
     pageContext,
     status,
+    selectedModel,
+    selectedEffort,
+    selectedKind,
+    modelOptions,
+    effortOptions,
+    setModel,
+    setEffort,
+    setKind,
     canUseChat,
     activeConversation,
     activeMessages,
@@ -317,6 +408,8 @@ export const useChatStore = defineStore('chat', () => {
     panelMin: PANEL_MIN,
     panelMax: PANEL_MAX,
     toggle,
+    toggleFullscreen,
+    setFullscreen,
     setWidth,
     selectConversation,
     newConversation,
@@ -329,5 +422,6 @@ export const useChatStore = defineStore('chat', () => {
     fetchStatus,
     applyConversation,
     loadConversation,
+    downloadDraftZip,
   };
 });

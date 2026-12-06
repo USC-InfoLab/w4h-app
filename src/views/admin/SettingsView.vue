@@ -227,9 +227,7 @@
               </option>
             </select>
             <div class="form-text">
-              {{ ai.key_status === 'live'
-                ? 'Models Anthropic returned for this key, most expensive family first (Fable → Opus → Sonnet → Haiku).'
-                : 'Built-in Claude catalog, most expensive family first (Opus → Sonnet → Haiku).' }}
+              Models Anthropic returned for this key, most expensive family first (Fable → Opus → Sonnet → Haiku). Chat uses the same list.
             </div>
           </div>
           <div class="mb-3">
@@ -488,42 +486,6 @@ function formatTokens(n) {
   return (Number(n) || 0).toLocaleString();
 }
 
-const COST_TIER = { fable: 0, opus: 1, sonnet: 2, haiku: 3 };
-
-function modelCostTier(id) {
-  const s = String(id || '').toLowerCase();
-  if (s.includes('haiku')) return COST_TIER.haiku;
-  if (s.includes('sonnet')) return COST_TIER.sonnet;
-  if (s.includes('fable')) return COST_TIER.fable;
-  if (s.includes('opus')) return COST_TIER.opus;
-  return 4;
-}
-
-function sortModelsByCost(models) {
-  return [...models].sort((a, b) => {
-    const ta = modelCostTier(a.id);
-    const tb = modelCostTier(b.id);
-    if (ta !== tb) return ta - tb;
-    const va = String(a.id).match(/\d+/g)?.map(Number) || [];
-    const vb = String(b.id).match(/\d+/g)?.map(Number) || [];
-    const n = Math.max(va.length, vb.length);
-    for (let i = 0; i < n; i += 1) {
-      const da = va[i] ?? 0;
-      const db = vb[i] ?? 0;
-      if (da !== db) return db - da;
-    }
-    return String(a.id).localeCompare(String(b.id));
-  });
-}
-
-const FALLBACK_MODELS = sortModelsByCost([
-  { id: 'claude-haiku-4-5-20251001', name: 'Claude Haiku 4.5' },
-  { id: 'claude-sonnet-4-5-20250929', name: 'Claude Sonnet 4.5' },
-  { id: 'claude-sonnet-4-20250514', name: 'Claude Sonnet 4' },
-  { id: 'claude-opus-4-1-20250805', name: 'Claude Opus 4.1' },
-  { id: 'claude-opus-4-20250514', name: 'Claude Opus 4' },
-]);
-
 const aiKeyStatusLabel = computed(() => {
   const env = ai.value.key_source === 'env' ? ' · environment' : '';
   switch (ai.value.key_status) {
@@ -552,14 +514,10 @@ const aiKeyBadgeClass = computed(() => {
 });
 
 const modelOptions = computed(() => {
-  const rows = Array.isArray(ai.value.models) && ai.value.models.length
-    ? ai.value.models
-    : FALLBACK_MODELS;
+  const rows = Array.isArray(ai.value.models) ? ai.value.models : [];
   const id = ai.value.model;
-  const withCurrent = id && !rows.some((m) => m.id === id)
-    ? [{ id, name: id }, ...rows]
-    : rows;
-  return sortModelsByCost(withCurrent);
+  if (id && !rows.some((m) => m.id === id)) return [{ id, name: id }, ...rows];
+  return rows;
 });
 
 const platformCreditSummary = computed(() => {

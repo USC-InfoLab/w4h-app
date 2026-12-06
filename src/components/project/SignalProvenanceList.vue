@@ -19,7 +19,10 @@
           </span>
           <span v-if="s.p.measure_label || s.p.measure" class="text-muted">· {{ s.p.measure_label || s.p.measure }}</span>
         </div>
-        <div class="text-muted">{{ producerLabel(s.p) }}</div>
+        <div class="text-muted">
+          {{ producerLabel(s.p) }}
+          <template v-if="s.p.imported_at"> · {{ formatWhen(s.p.imported_at) }}</template>
+        </div>
         <div v-if="s.p.validation_note" class="text-muted fst-italic">Validated: {{ s.p.validation_note }}</div>
 
         <!-- Actions only for this project's saved query results. -->
@@ -116,6 +119,14 @@ function isOwnQuery(p) {
   return p.kind === 'query' && p.project_id === props.projectId;
 }
 
+function formatWhen(iso) {
+  try {
+    return new Date(iso).toLocaleString();
+  } catch {
+    return iso;
+  }
+}
+
 function producerLabel(p) {
   const by = p.producer || {};
   if (p.kind === 'contribution') return `Computed by ${by.slug || 'a catalog method'}${by.version ? ` ${by.version}` : ''}`;
@@ -125,7 +136,11 @@ function producerLabel(p) {
     const where = p.project_id === props.projectId ? 'in this project' : `in ${p.project_name || 'another project'}`;
     return `${who} ${where}${p.sources?.length ? ` · from ${p.sources.map((x) => String(x).split('.').pop()).join(', ')}` : ''}`;
   }
-  return `Imported${by.slug ? ` with ${by.slug}` : by.source_name ? ` · ${by.source_name}` : ''}`;
+  const data = { fixtures: 'fixtures', sample: 'sample package', files: 'files' }[by.from];
+  if (by.slug) {
+    return `Imported with ${by.slug}${by.version ? ` ${by.version}` : ''}${data ? ` from ${data}` : ''}`;
+  }
+  return `Imported${by.source_name ? ` · ${by.source_name}` : ''}`;
 }
 
 function statusLabel(p) {

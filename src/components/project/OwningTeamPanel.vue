@@ -5,12 +5,19 @@
       <span v-if="team?.name" class="text-muted">{{ team.name }}</span>
     </div>
     <p class="small text-muted mb-3">
-      Set the lab first. Then invite people in the card below — they join this team.
-      Use the selector only to attach the project to a different lab you already administer,
-      or to create a new lab (not a second copy of this project).
+      <template v-if="showMembers">
+        Set the lab first. Then invite people in the card below — they join this team.
+        Use the selector only to attach the project to a different lab you already administer,
+        or to create a new lab (not a second copy of this project).
+      </template>
+      <template v-else>
+        This project’s owning team. Reassign only to attach it to a different team you already
+        administer, or to create a new team (not a second copy of this project).
+        Admins invite and manage people from Admin home → People.
+      </template>
     </p>
 
-    <div v-if="needsSetup" class="alert alert-warning py-2 small">
+    <div v-if="showMembers && needsSetup" class="alert alert-warning py-2 small">
       This lab only has you on it. Invite someone under People, or apply an existing team if
       this project should sit under another lab you already have.
     </div>
@@ -76,92 +83,94 @@
         </div>
       </div>
 
-      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-        <h6 class="mb-0">Team members</h6>
-        <div v-if="canEdit" class="ms-auto d-flex flex-wrap gap-2">
-          <button
-            type="button"
-            class="btn btn-sm btn-outline-primary"
-            @click="router.push({ name: 'usersAdd', query: { team_id: team.id, role: 'team_admin' } })"
-          >
-            Invite Admin
-          </button>
-          <button
-            type="button"
-            class="btn btn-sm btn-outline-secondary"
-            @click="router.push({ name: 'usersAdd', query: { team_id: team.id, role: 'project_user' } })"
-          >
-            Invite user
-          </button>
-        </div>
-      </div>
-
-      <div v-if="!team.members?.length" class="small text-muted mb-3">No members yet.</div>
-      <ul v-else class="list-group list-group-flush mb-3">
-        <li v-for="m in team.members" :key="m.id" class="list-group-item px-0">
-          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <div class="min-w-0">
-              <div class="fw-semibold text-truncate">{{ m.name || m.email }}</div>
-              <div class="small text-muted text-truncate">{{ m.email }}</div>
-            </div>
-            <div class="d-flex align-items-center gap-2 flex-shrink-0">
-              <select
-                class="form-select form-select-sm"
-                style="width: auto; min-width: 8rem"
-                :value="m.team_role || 'member'"
-                :disabled="memberBusy || !canEdit"
-                @change="changeMemberRole(m, $event.target.value)"
-              >
-                <option value="team_admin">Admin</option>
-                <option value="member">User</option>
-              </select>
-              <button
-                v-if="canEdit"
-                type="button"
-                class="btn btn-sm btn-outline-danger"
-                :disabled="memberBusy"
-                title="Remove from team"
-                @click="removeMember(m)"
-              >
-                Remove
-              </button>
-            </div>
-          </div>
-        </li>
-      </ul>
-
-      <div v-if="canEdit" class="border-top pt-3">
-        <label class="form-label small mb-1">Add existing user</label>
-        <div class="row g-2 align-items-end">
-          <div class="col">
-            <select v-model="selectedUserId" class="form-select form-select-sm">
-              <option value="">Select user…</option>
-              <option v-for="u in addableUsers" :key="u.id" :value="String(u.id)">
-                {{ u.name ? `${u.name} (${u.email})` : u.email }}
-              </option>
-            </select>
-          </div>
-          <div class="col-auto">
-            <select v-model="selectedTeamRole" class="form-select form-select-sm">
-              <option value="team_admin">Admin</option>
-              <option value="member">User</option>
-            </select>
-          </div>
-          <div class="col-auto">
+      <template v-if="showMembers">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+          <h6 class="mb-0">Team members</h6>
+          <div v-if="canEdit" class="ms-auto d-flex flex-wrap gap-2">
             <button
               type="button"
-              class="btn btn-sm btn-primary"
-              :disabled="memberBusy || !selectedUserId"
-              @click="addExistingMember"
+              class="btn btn-sm btn-outline-primary"
+              @click="router.push({ name: 'usersAdd', query: { team_id: team.id, role: 'team_admin' } })"
             >
-              Add
+              Invite Admin
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              @click="router.push({ name: 'usersAdd', query: { team_id: team.id, role: 'project_user' } })"
+            >
+              Invite user
             </button>
           </div>
         </div>
-        <p v-if="!addableUsers.length" class="small text-muted mt-2 mb-0">
-          No eligible users to add. You can only add people who already belong to one of your teams.
-        </p>
-      </div>
+
+        <div v-if="!team.members?.length" class="small text-muted mb-3">No members yet.</div>
+        <ul v-else class="list-group list-group-flush mb-3">
+          <li v-for="m in team.members" :key="m.id" class="list-group-item px-0">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <div class="min-w-0">
+                <div class="fw-semibold text-truncate">{{ m.name || m.email }}</div>
+                <div class="small text-muted text-truncate">{{ m.email }}</div>
+              </div>
+              <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                <select
+                  class="form-select form-select-sm"
+                  style="width: auto; min-width: 8rem"
+                  :value="m.team_role || 'member'"
+                  :disabled="memberBusy || !canEdit"
+                  @change="changeMemberRole(m, $event.target.value)"
+                >
+                  <option value="team_admin">Admin</option>
+                  <option value="member">User</option>
+                </select>
+                <button
+                  v-if="canEdit"
+                  type="button"
+                  class="btn btn-sm btn-outline-danger"
+                  :disabled="memberBusy"
+                  title="Remove from team"
+                  @click="removeMember(m)"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          </li>
+        </ul>
+
+        <div v-if="canEdit" class="border-top pt-3">
+          <label class="form-label small mb-1">Add existing user</label>
+          <div class="row g-2 align-items-end">
+            <div class="col">
+              <select v-model="selectedUserId" class="form-select form-select-sm">
+                <option value="">Select user…</option>
+                <option v-for="u in addableUsers" :key="u.id" :value="String(u.id)">
+                  {{ u.name ? `${u.name} (${u.email})` : u.email }}
+                </option>
+              </select>
+            </div>
+            <div class="col-auto">
+              <select v-model="selectedTeamRole" class="form-select form-select-sm">
+                <option value="team_admin">Admin</option>
+                <option value="member">User</option>
+              </select>
+            </div>
+            <div class="col-auto">
+              <button
+                type="button"
+                class="btn btn-sm btn-primary"
+                :disabled="memberBusy || !selectedUserId"
+                @click="addExistingMember"
+              >
+                Add
+              </button>
+            </div>
+          </div>
+          <p v-if="!addableUsers.length" class="small text-muted mt-2 mb-0">
+            No eligible users to add. You can only add people who already belong to one of your teams.
+          </p>
+        </div>
+      </template>
 
       <div
         v-if="memberMessage || message"
@@ -190,6 +199,8 @@ const props = defineProps({
   projectId: { type: [String, Number], default: '' },
   projectName: { type: String, default: '' },
   canManage: { type: Boolean, default: false },
+  /** false = identity only (rename / reassign). Members stay on lab People and project People. */
+  showMembers: { type: Boolean, default: true },
 });
 
 const emit = defineEmits(['renamed', 'reassigned']);
@@ -313,7 +324,7 @@ async function loadTeam() {
   try {
     const [teamRes, usersRes] = await Promise.all([
       api.get(`teams/${props.teamId}`, authHeaders()),
-      canEdit.value
+      canEdit.value && props.showMembers
         ? api.get('users', authHeaders()).catch(() => ({ data: [] }))
         : Promise.resolve({ data: [] }),
     ]);

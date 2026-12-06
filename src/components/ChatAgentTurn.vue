@@ -87,10 +87,16 @@
         <div v-else-if="a.action === 'run_analysis'" class="text-muted mb-1">
           Runs as you. It may add a derived signal to the dataset.
         </div>
+        <div v-else-if="a.action === 'save_team_module'" class="text-muted mb-1">
+          Copies this chat’s files onto the team
+          <template v-if="a.module_kind"> ({{ a.module_kind }})</template>.
+          Not listed in Contributions yet. Next: zip → GitHub → send the URL to Super admin.
+        </div>
 
         <div v-if="state[ai]?.done" class="text-success" role="status">
           <i class="bi bi-check-circle me-1" aria-hidden="true"></i>{{ state[ai].done }}
           <RouterLink v-if="state[ai].to" :to="state[ai].to" class="ms-1">Open</RouterLink>
+          <RouterLink v-if="state[ai].nextDocs" :to="state[ai].nextDocs" class="ms-1">How to list it in Contributions</RouterLink>
         </div>
         <div v-else-if="state[ai]?.dismissed" class="text-muted">Dismissed.</div>
         <div v-else class="d-flex align-items-center gap-2">
@@ -115,6 +121,36 @@
 
       <ChatChart v-else-if="a.kind === 'chart'" :artifact="a" />
 
+      <div v-else-if="a.kind === 'module_draft'" class="agent-card">
+        <div class="fw-semibold mb-1">
+          <i class="bi bi-folder me-1" aria-hidden="true"></i>Prototype module
+        </div>
+        <p class="text-muted mb-1">
+          Files in this chat until a team Admin saves them to the team. W4H will not run run.sh.
+        </p>
+        <ul class="mb-2 ps-3">
+          <li v-for="f in a.files" :key="f.path">
+            <code>{{ f.path }}</code>
+            <span class="text-muted"> · {{ f.bytes }} bytes</span>
+          </li>
+        </ul>
+        <button type="button" class="btn btn-outline-primary btn-sm" :disabled="!a.files?.length" @click="chatStore.downloadDraftZip()">
+          <i class="bi bi-download me-1" aria-hidden="true"></i>Download zip
+        </button>
+      </div>
+
+      <div v-else-if="a.kind === 'team_modules'" class="agent-card">
+        <div class="fw-semibold mb-1">Team modules</div>
+        <p v-if="!a.modules?.length" class="text-muted mb-0">None yet.</p>
+        <ul v-else class="mb-2 ps-3">
+          <li v-for="m in a.modules" :key="m.slug">
+            <RouterLink :to="{ name: 'teamModuleDetail', params: { slug: m.slug } }">{{ m.title }}</RouterLink>
+            <span class="text-muted"> · {{ m.kind || 'sql' }} · {{ m.status }}</span>
+          </li>
+        </ul>
+        <RouterLink class="small" :to="{ name: 'contributions' }">Open Contributions</RouterLink>
+      </div>
+
       <div v-else-if="a.kind === 'link'">
         <RouterLink :to="a.path" class="btn btn-outline-primary btn-sm">
           <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>{{ a.label || a.path }}
@@ -127,9 +163,11 @@
 <script setup>
 import { computed, defineAsyncComponent, reactive } from 'vue';
 import { api, authHeaders } from '@/utils/api';
+import { useChatStore } from '@/stores/chat';
 
 // ECharts stays out of the main bundle (ADR-029).
 const ChatChart = defineAsyncComponent(() => import('@/components/viz/ChatChart.vue'));
+const chatStore = useChatStore();
 
 const props = defineProps({
   steps: { type: Array, default: () => [] },
@@ -153,6 +191,13 @@ const TOOL_LABELS = {
   ts_rolling: 'Computing a rolling statistic',
   ts_compare_periods: 'Comparing periods',
   show_chart: 'Drawing a chart',
+  list_module_draft: 'Listing prototype files',
+  read_module_file: 'Reading a prototype file',
+  write_module_file: 'Writing a prototype file',
+  start_contribution: 'Starting a contribution draft',
+  start_activpal_importer: 'Starting an activPAL importer',
+  list_team_modules: 'Listing team modules',
+  propose_save_team_module: 'Proposing a team module',
 };
 
 const expanded = reactive({});
@@ -209,6 +254,18 @@ async function confirm(a, ai) {
       state[ai] = {
         done: `Saved as the project page “${res.data?.title || a.page_title}”.`,
         to: { path: `/projects/${a.project_id}`, query: { tab: 'docs' } },
+      };
+    } else if (a.action === 'save_team_module') {
+      const res = await api.post(`/teams/${a.team_id}/modules`, {
+        title: a.module_title,
+        slug: a.slug,
+        summary: a.summary,
+        from_conversation_id: a.conversation_id,
+      }, h);
+      state[ai] = {
+        done: `Saved “${res.data?.title || a.module_title}” on the team. Still private — zip, put it on GitHub, then send the URL to Super admin.`,
+        to: { name: 'teamModuleDetail', params: { slug: res.data?.slug || a.slug } },
+        nextDocs: { name: 'docs', params: { slug: 'submit-a-contribution' } },
       };
     } else if (a.action === 'save_signal') {
       const res = await api.post(`/projects/${a.project_id}/queries/${a.query_id}/save-signal`, {

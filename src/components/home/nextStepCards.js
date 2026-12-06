@@ -2,13 +2,14 @@ export const ADMIN_NEXT_STEPS_KEY = 'w4h.adminNextSteps';
 export const USER_NEXT_STEPS_KEY = 'w4h.userNextSteps';
 
 /**
- * @param {{ hasTeam?: boolean }} opts
- * Pilot (ADR-031): team already exists — core path is project → load → analyze.
- * Approved Admin (ADR-028, ADR-036): name the lab first, then the same three.
+ * @param {{ hasTeam?: boolean, labName?: string }} opts
+ * Pilot (ADR-031): team already exists — confirm the lab name, then project → load → analyze.
+ * Approved Admin (ADR-028, ADR-036): name the lab first, then the same path.
  * Invite people / extra teams are optional later.
  */
-export function getAdminNextStepCards({ hasTeam = false } = {}) {
+export function getAdminNextStepCards({ hasTeam = false, labName = '' } = {}) {
   const cards = [];
+  const name = String(labName || '').trim();
 
   if (!hasTeam) {
     cards.push({
@@ -16,6 +17,15 @@ export function getAdminNextStepCards({ hasTeam = false } = {}) {
       text: 'Your lab is the research group you run: its Admins, datasets and projects. Signing in alone does not create one.',
       to: { name: 'newTeam' },
       label: 'Name lab',
+    });
+  } else {
+    cards.push({
+      title: 'Your lab',
+      text: name
+        ? `This lab is named “${name}”. That name was set when the lab was created. Open Lab settings to rename it, add a logo, or set short header text.`
+        : 'Open Lab settings to see the lab name, rename it, add a logo, or set short header text.',
+      to: { name: 'labSettings' },
+      label: 'Lab settings',
     });
   }
 
@@ -28,7 +38,7 @@ export function getAdminNextStepCards({ hasTeam = false } = {}) {
     },
     {
       title: 'Load your data',
-      text: 'Open the project → Project datasets, pick the empty dataset and click Import…. Drop your device export in the dialog (Fitbit, glucose, Empatica, …). The command line is optional. Shared Fitbit/ICDE sample packages are under Contributions for demos — not in this dialog. Once tables exist, Re-run import… updates them.',
+      text: 'Open the project → Project datasets, pick the empty dataset and drop your device export on the card (Fitbit, glucose, Empatica, …). The command line is optional. Shared Fitbit/ICDE sample packages are under Contributions for demos. Once tables exist, Re-run import updates them.',
       to: { name: 'adminProjects' },
       label: 'Open projects',
     },

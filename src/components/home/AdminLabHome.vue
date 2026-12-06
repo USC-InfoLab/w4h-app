@@ -20,11 +20,12 @@ import { useTeamContext } from '@/composables/useTeamContext';
 const router = useRouter();
 const userStore = useUserStore();
 const { user } = storeToRefs(userStore);
-const { projectChoices, setActiveProject, loadProjects } = useTeamContext();
+const { projectChoices, setActiveProject, loadProjects, activeLab } = useTeamContext();
 
 const adminNextStepCards = computed(() =>
   getAdminNextStepCards({
     hasTeam: (user.value?.team_memberships || []).length > 0,
+    labName: activeLab.value?.name || '',
   })
 );
 
@@ -110,10 +111,16 @@ onMounted(async () => {
 
 <template>
   <div>
+    <p v-if="activeLab?.name" class="small text-muted mb-2">
+      Lab
+      <span class="text-body fw-semibold">{{ activeLab.name }}</span>
+      ·
+      <router-link :to="{ name: 'labSettings' }">Lab settings</router-link>
+    </p>
     <WelcomeNextSteps
       v-if="showAdminNextSteps"
       title="Get started"
-      subtitle="Create a project, load your data, then analyze and document. Inviting people and extra teams are optional later."
+      subtitle="Confirm the lab name, create a project, load your data, then analyze and document. Inviting people and extra teams are optional later."
       :cards="adminNextStepCards"
       dismissable
       @dismiss="hideAdminNextSteps"

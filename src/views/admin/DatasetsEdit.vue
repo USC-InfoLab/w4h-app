@@ -189,7 +189,7 @@
         <div v-if="canManageCatalog" class="card p-3 mt-3 border-secondary">
           <h5 class="card-title mb-2">Catalog row</h5>
           <p class="small text-muted mb-3">
-            W4H never deletes dataset data. Archive retires a catalog entry you no longer need:
+            W4H never deletes the catalog row while tables exist. Archive retires an entry you no longer need:
             it disappears from projects and <strong>Add existing</strong>, revokes outbound shares,
             and blocks new ingestion. You can restore it later from the archived list. When a dataset
             has no tables and you are the owner/admin, you can remove the catalog row outright instead.
@@ -271,15 +271,23 @@
           <p class="small text-muted mb-3">
             Tables in this dataset (e.g. subjects, wearables, demographics).
             Added by ingestion — not one row per device.
+            Provenance and charts live on the project dataset.
           </p>
 
           <div v-if="tables.length === 0" class="small text-muted mb-2">
-            No tables yet. Load by adapting a notebook or CLI from Contributions.
+            No tables yet. Load from a project with Import….
           </div>
           <ul v-else class="list-group list-group-flush">
             <li v-for="t in tables" :key="t.name" class="list-group-item px-0">
-              <div class="fw-semibold">{{ t.name }}</div>
-              <small v-if="t.source_name" class="text-muted">{{ t.source_name }}</small>
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="fw-semibold">{{ t.name }}</div>
+                <span class="badge rounded-pill fw-normal" :class="provenanceClass(t)">{{ provenanceStatus(t) }}</span>
+              </div>
+              <div class="small text-muted">
+                {{ provenanceLine(t) }}
+                <template v-if="tableRowsLabel(t)"> · {{ tableRowsLabel(t) }}</template>
+                <template v-if="t.provenance?.imported_at"> · {{ formatWhen(t.provenance.imported_at) }}</template>
+              </div>
             </li>
           </ul>
         </div>
@@ -292,6 +300,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, authHeaders } from '@/utils/api';
+import { formatNumber } from '@/utils/format';
 import { useUserStore } from '@/stores/user';
 import { isSuperAdmin } from '@/utils/roles';
 
@@ -378,6 +387,53 @@ const dirty = computed(() => {
 });
 
 const canSave = computed(() => dirty.value && !!form.name && !saving.value);
+
+function tableRowsLabel(t) {
+  const n = Number(t?.estimated_rows ?? 0);
+  const word = n === 1 ? 'row' : 'rows';
+  const num = formatNumber(n);
+  return t?.rows_approx ? `~${num} ${word}` : `${num} ${word}`;
+}
+
+function provenanceStatus(t) {
+  const p = t?.provenance;
+  if (!p) return 'No provenance';
+  return {
+    source: 'Imported',
+    unreviewed: 'Unreviewed',
+    validated: 'Validated',
+    reviewed: 'Reviewed method',
+  }[p.review_status] || p.review_status || 'Imported';
+}
+
+function provenanceClass(t) {
+  const status = t?.provenance?.review_status;
+  return {
+    source: 'text-bg-light border',
+    unreviewed: 'text-bg-warning',
+    validated: 'text-bg-info',
+    reviewed: 'text-bg-success',
+  }[status] || 'text-bg-light border';
+}
+
+function importFromLabel(from) {
+  return { fixtures: 'fixtures', sample: 'sample package', files: 'files' }[from] || null;
+}
+
+function provenanceLine(t) {
+  const p = t?.provenance;
+  const by = p?.producer || {};
+  if (p?.kind === 'contribution') return `Computed by ${by.slug || 'a catalog method'}${by.version ? ` ${by.version}` : ''}`;
+  if (p?.kind === 'redcap') return 'Imported from REDCap';
+  if (p?.kind === 'query') return p.generated_by === 'ai' ? 'AI-drafted query' : 'Saved query';
+  const data = importFromLabel(by.from);
+  if (by.slug) {
+    return `Imported with ${by.slug}${by.version ? ` ${by.version}` : ''}${data ? ` from ${data}` : ''}`;
+  }
+  if (t?.source_name) return t.source_name;
+  if (p) return 'Imported';
+  return 'No registry row yet';
+}
 
 function formatWhen(iso) {
   try {

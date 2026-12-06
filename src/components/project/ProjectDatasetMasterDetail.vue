@@ -1,9 +1,9 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue';
 import SignalProvenanceList from '@/components/project/SignalProvenanceList.vue';
+import DatasetClearDataModal from '@/components/dataset/DatasetClearDataModal.vue';
 import { api, authHeaders } from '@/utils/api';
 import { isImporterContribution } from '@/utils/contributionKinds';
-import { importerSlugForDataset } from '@/utils/importerSlugForDataset';
 import RunContributionDialog from '@/components/project/RunContributionDialog.vue';
 
 const props = defineProps({
@@ -30,6 +30,7 @@ const ADD_ID = '__add__';
 
 const selectedId = ref('');
 const pendingSelectId = ref('');
+const keptTrayIds = ref(new Set());
 
 function onCreateNameInput(event) {
   emit('update:newDatasetName', event.target.value);
@@ -58,20 +59,11 @@ onMounted(async () => {
   }
 });
 
-const runDialogRef = ref(null);
+const importPanelOpen = ref(false);
 
 function openRunDialog() {
   if (!selected.value || selected.value.read_only) return;
-  const isFirstImport = selected.value.table_count === 0;
-  runDialogRef.value?.open({
-    datasetId: selected.value.id,
-    slug:
-      isFirstImport
-        ? undefined
-        : importerSlugForDataset(selected.value, runnableContributions.value) || undefined,
-    mode: isFirstImport ? 'full' : 'update',
-    contextual: true,
-  });
+  importPanelOpen.value = !importPanelOpen.value;
 }
 
 function onRunComplete({ datasetId }) {
@@ -186,8 +178,6 @@ const selected = computed(() => {
   return orderedDatasets.value.find((d) => d.id === id) || null;
 });
 
-const selectedSummary = computed(() => selected.value?.summary || {});
-
 const localRunTargets = computed(
   () => orderedDatasets.value.filter((d) => !d.read_only)
 );
@@ -205,39 +195,77 @@ const catalogRunTargets = computed(() =>
     }))
 );
 
-const cohorts = computed(() => {
-  const list = selectedSummary.value?.cohorts;
-  return Array.isArray(list) && list.length ? list : [];
+const importActionLabel = computed(() => {
+  if (importPanelOpen.value) return 'Hide import';
+  return 'Re-run import';
 });
 
-const coverage = computed(() => {
-  const list = selectedSummary.value?.coverage;
-  return Array.isArray(list) && list.length ? list : [];
-});
-
-// Loaded datasets re-run their importer (the dialog then offers Update or Full re-import, D-33).
-const importActionLabel = computed(() =>
-  selected.value && Number(selected.value.table_count) === 0 ? 'Import…' : 'Re-run import…'
-);
-
-const canRunImportOnSelected = computed(
-  () =>
+function canRunImportOnRow(row) {
+  return Boolean(
     props.canManage &&
     runnableContributions.value.length &&
-    selected.value &&
-    !selected.value.read_only &&
-    localRunTargets.value.some((d) => d.id === selected.value.id)
+    row &&
+    !row.read_only &&
+    localRunTargets.value.some((d) => d.id === row.id)
+  );
+}
+
+function canClearRow(row) {
+  return Boolean(props.canManage && row && !row.read_only && !isRowEmpty(row));
+}
+
+const clearModal = ref(null);
+const clearTarget = ref(null);
+
+function openClearModal(row) {
+  if (!canClearRow(row)) return;
+  clearTarget.value = row;
+  clearModal.value?.open();
+}
+
+function onCleared() {
+  clearTarget.value = null;
+  emit('dataset-run-complete');
+}
+
+function isRowEmpty(row) {
+  return Boolean(row && Number(row.table_count) === 0);
+}
+
+function showImportOnRow(row) {
+  if (!canRunImportOnRow(row)) return false;
+  if (isRowEmpty(row)) return true;
+  return selectedId.value === row.id && importPanelOpen.value;
+}
+
+function rowCohorts(row) {
+  const list = row?.summary?.cohorts;
+  return Array.isArray(list) && list.length ? list : [];
+}
+
+function rowCoverage(row) {
+  const list = row?.summary?.coverage;
+  return Array.isArray(list) && list.length ? list : [];
+}
+
+watch(
+  () => selected.value?.id,
+  () => {
+    importPanelOpen.value = false;
+  },
 );
+
+function datasetSourceCaption(row) {
+  if (!row) return '';
+  if (row.read_only) return row.source_label || row.origin || 'W4H Samples';
+  const label = String(row.source_label || '').trim();
+  if (!label || label === 'This team') return '';
+  return label;
+}
 
 function rowIndicators(row) {
   const s = row?.summary || {};
   const items = [];
-  const tables = Number(row?.table_count || 0);
-  items.push({
-    key: 'tables',
-    value: String(tables),
-    label: tables === 1 ? 'table' : 'tables',
-  });
   if (s.participants != null) {
     const n = Number(s.participants);
     items.push({
@@ -268,7 +296,20 @@ function rowIndicators(row) {
 }
 
 function toggleOpen(id) {
-  selectedId.value = selectedId.value === id ? '' : id;
+  if (selectedId.value === id) {
+    selectedId.value = '';
+    return;
+  }
+  selectedId.value = id;
+  if (id && id !== ADD_ID) {
+    const next = new Set(keptTrayIds.value);
+    next.add(id);
+    keptTrayIds.value = next;
+  }
+}
+
+function trayKept(id) {
+  return selectedId.value === id || keptTrayIds.value.has(id);
 }
 
 function linkCatalogDataset(id) {
@@ -330,7 +371,7 @@ watch(
     <div class="p-3 border-bottom">
       <h5 class="mb-1">Project datasets</h5>
       <p class="small text-muted mb-0">
-        Open a dataset for import and coverage. Counts sit on each heading.
+        Open a dataset to import files or review coverage.
       </p>
     </div>
 
@@ -353,7 +394,9 @@ watch(
             <div class="d-flex flex-wrap align-items-center gap-2">
               <span class="fw-semibold text-truncate">{{ row.name }}</span>
               <span v-if="row.read_only" class="badge text-bg-info">Read-only sample</span>
-              <span v-else-if="row.loaded" class="badge text-bg-success">Loaded</span>
+              <span v-else-if="row.loaded" class="badge text-bg-success">
+                {{ row.table_count }} {{ row.table_count === 1 ? 'table' : 'tables' }}
+              </span>
               <span v-else class="badge text-bg-warning">Needs ingest</span>
             </div>
             <div v-if="rowIndicators(row).length" class="dataset-indicators">
@@ -375,57 +418,89 @@ watch(
         </button>
 
         <div
-          v-if="selectedId === row.id && selected"
+          v-if="trayKept(row.id)"
+          v-show="selectedId === row.id"
           :id="`dataset-tray-${row.id}`"
           class="dataset-accordion__tray"
         >
-          <div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">
-            <div class="min-w-0">
-              <div v-if="selected.read_only || selected.source_label" class="small text-muted">
-                {{ selected.source_label || selected.origin || 'W4H Samples' }}
-              </div>
-              <p v-if="selected.description" class="small mb-0 mt-1">{{ selected.description }}</p>
-              <p v-if="selected.last_importer_title" class="small mb-0 mt-1">
-                Loaded with <strong>{{ selected.last_importer_title }}</strong>
-              </p>
-              <div v-if="selected.signals.length" class="dataset-signals mt-2">
-                <span
-                  v-for="sig in selected.signals"
-                  :key="sig.name"
-                  class="badge rounded-pill text-bg-secondary fw-normal"
-                  :title="sig.description || sig.name"
-                >{{ signalLabel(sig.name) }}</span>
-              </div>
-              <SignalProvenanceList
-                v-if="selected.signals.length && projectId"
-                :project-id="projectId"
-                :dataset-id="selected.id"
-              />
+          <RunContributionDialog
+            v-if="showImportOnRow(row) && isRowEmpty(row)"
+            embedded
+            variant="import"
+            :dataset-id="row.id"
+            :table-count="Number(row.table_count || 0)"
+            :contributions="runnableContributions"
+            :local-run-targets="localRunTargets"
+            :catalog-run-targets="catalogRunTargets"
+            :can-manage="canManage"
+            :project-id="projectId"
+            @run-complete="onRunComplete"
+            @dataset-pick="emit('dataset-pick', $event)"
+            @link-existing="onLinkExisting"
+            @dismiss="importPanelOpen = false"
+          />
+
+          <div
+            v-if="
+              datasetSourceCaption(row) ||
+              row.description ||
+              row.last_importer_title ||
+              row.signals.length
+            "
+            class="mb-2"
+          >
+            <div v-if="datasetSourceCaption(row)" class="small text-muted">
+              {{ datasetSourceCaption(row) }}
             </div>
-            <div class="d-flex flex-column align-items-end gap-1">
-              <button
-                v-if="canRunImportOnSelected"
-                type="button"
-                class="btn btn-sm btn-primary"
-                @click="openRunDialog"
-              >
-                <i
-                  class="bi"
-                  :class="selected.table_count === 0 ? 'bi-ui-checks' : 'bi-play-fill'"
-                  aria-hidden="true"
-                ></i>
-                {{ importActionLabel }}
-              </button>
-              <small v-if="selected.summary_updated_at" class="text-muted">
-                {{ relativeFreshness(selected.summary_updated_at) }}
-              </small>
+            <p v-if="row.description" class="small mb-0 mt-1">{{ row.description }}</p>
+            <p v-if="row.last_importer_title" class="small mb-0 mt-1">
+              Loaded with <strong>{{ row.last_importer_title }}</strong>
+            </p>
+            <div v-if="row.signals.length" class="dataset-signals mt-2">
+              <span
+                v-for="sig in row.signals"
+                :key="sig.name"
+                class="badge rounded-pill text-bg-secondary fw-normal"
+                :title="sig.description || sig.name"
+              >{{ signalLabel(sig.name) }}</span>
             </div>
+            <SignalProvenanceList
+              v-if="row.signals.length && projectId"
+              :project-id="projectId"
+              :dataset-id="row.id"
+            />
+          </div>
+          <div
+            v-if="row.summary_updated_at || (canRunImportOnRow(row) && !isRowEmpty(row)) || canClearRow(row)"
+            class="d-flex flex-wrap align-items-center gap-2 mb-2"
+          >
+            <small v-if="row.summary_updated_at" class="text-muted me-auto">
+              {{ relativeFreshness(row.summary_updated_at) }}
+            </small>
+            <button
+              v-if="canRunImportOnRow(row) && !isRowEmpty(row)"
+              type="button"
+              class="btn btn-sm"
+              :class="importPanelOpen && selectedId === row.id ? 'btn-outline-secondary' : 'btn-primary'"
+              @click="openRunDialog"
+            >
+              <i class="bi bi-play-fill" aria-hidden="true"></i>
+              {{ importActionLabel }}
+            </button>
+            <button
+              v-if="canClearRow(row)"
+              type="button"
+              class="btn btn-sm btn-link text-danger text-decoration-none"
+              @click="openClearModal(row)"
+            >
+              Start over
+            </button>
           </div>
 
-          <div v-if="cohorts.length" class="mb-3">
+          <div v-if="rowCohorts(row).length" class="mb-3">
             <div class="small fw-semibold mb-2">Cohorts</div>
             <div class="row g-2">
-              <div v-for="(c, idx) in cohorts" :key="idx" class="col-6 col-md-4">
+              <div v-for="(c, idx) in rowCohorts(row)" :key="idx" class="col-6 col-md-4">
                 <div class="d-flex justify-content-between small border rounded px-2 py-1">
                   <span>{{ c.name || c.label || 'Cohort' }}</span>
                   <strong>{{ formatApproxNumber(c.count ?? c.n) }}</strong>
@@ -434,9 +509,9 @@ watch(
             </div>
           </div>
 
-          <div v-if="coverage.length" class="mb-3">
+          <div v-if="rowCoverage(row).length" class="mb-3">
             <div class="small fw-semibold mb-2">Data coverage</div>
-            <div v-for="(c, idx) in coverage" :key="idx" class="mb-2">
+            <div v-for="(c, idx) in rowCoverage(row)" :key="idx" class="mb-2">
               <div class="d-flex justify-content-between small mb-1">
                 <span>{{ c.label || c.name || c.modality }}</span>
                 <span>{{ Number(c.pct ?? c.percent ?? 0) }}%</span>
@@ -451,30 +526,41 @@ watch(
             </div>
           </div>
 
-          <p v-if="selected.read_only" class="small mb-3">
+          <p v-if="row.read_only" class="small mb-3">
             Super admin seeded this sample. It is read-only — do not re-ingest.
           </p>
-          <template v-else-if="selected.table_count === 0">
-            <p v-if="canRunImportOnSelected" class="small text-muted mb-3">
-              Not loaded yet. Use <strong>Import…</strong> to drop your export into this dataset.
-            </p>
-            <p v-else class="small text-muted mb-3">
-              Not loaded yet. Adapt a notebook or deploy a CLI from a Contributions example.
-              Tables appear here after that.
-            </p>
-          </template>
-          <p v-else-if="selected.physical_table_count === 0" class="small text-muted mb-3">
+          <p v-else-if="isRowEmpty(row) && !canRunImportOnRow(row)" class="small text-muted mb-3">
+            Not loaded yet. Adapt a notebook or deploy a CLI from a Contributions example.
+            Tables appear here after that.
+          </p>
+          <p v-else-if="Number(row.table_count) > 0 && row.physical_table_count === 0" class="small text-muted mb-3">
             Catalog exists but no tables are in the database yet.
           </p>
-          <p v-else-if="Number(selectedSummary.observations) === 0" class="small text-muted mb-3">
+          <p v-else-if="Number(row.table_count) > 0 && Number(row.summary?.observations) === 0" class="small text-muted mb-3">
             The registered tables exist and currently report 0 observations.
           </p>
-          <p v-if="canManage && projectId" class="small text-muted mb-0">
+          <p v-if="canManage && projectId" class="small text-muted mt-4 mb-0">
             Unlink this dataset in
             <router-link
               :to="{ name: 'adminProjectsEdit', params: { id: projectId }, query: { tab: 'settings' } }"
             >project Settings</router-link>.
           </p>
+          <RunContributionDialog
+            v-if="showImportOnRow(row) && !isRowEmpty(row)"
+            embedded
+            variant="import"
+            :dataset-id="row.id"
+            :table-count="Number(row.table_count || 0)"
+            :contributions="runnableContributions"
+            :local-run-targets="localRunTargets"
+            :catalog-run-targets="catalogRunTargets"
+            :can-manage="canManage"
+            :project-id="projectId"
+            @run-complete="onRunComplete"
+            @dataset-pick="emit('dataset-pick', $event)"
+            @link-existing="onLinkExisting"
+            @dismiss="importPanelOpen = false"
+          />
         </div>
       </div>
 
@@ -558,17 +644,13 @@ watch(
     </div>
   </div>
 
-  <RunContributionDialog
-    ref="runDialogRef"
-    variant="import"
-    :contributions="runnableContributions"
-    :local-run-targets="localRunTargets"
-    :catalog-run-targets="catalogRunTargets"
-    :can-manage="canManage"
-    :project-id="projectId"
-    @run-complete="onRunComplete"
-    @dataset-pick="emit('dataset-pick', $event)"
-    @link-existing="onLinkExisting"
+  <DatasetClearDataModal
+    ref="clearModal"
+    :dataset-id="clearTarget?.id || ''"
+    :dataset-name="clearTarget?.name || ''"
+    :table-count="Number(clearTarget?.table_count || 0)"
+    :exclude-project-id="projectId"
+    @cleared="onCleared"
   />
 </template>
 
@@ -608,8 +690,9 @@ watch(
 }
 
 .dataset-accordion__tray {
-  padding: 0 1rem 1rem 2.75rem;
-  background: rgba(13, 110, 253, 0.03);
+  padding: 1rem 1.25rem 1.15rem;
+  background: transparent;
+  border-top: 1px solid var(--bs-border-color);
 }
 
 .dataset-indicators {

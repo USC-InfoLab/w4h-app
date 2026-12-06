@@ -209,28 +209,9 @@ function memberDisplayName(row) {
   return email || name || 'Unknown';
 }
 
-const projectAdminCount = computed(
-  () => props.memberRows.filter((m) => projectMemberUiValue(m.role) === 'owner').length
-);
-
-function isSelfMember(row) {
-  return row?.user_id != null && String(row.user_id) === String(props.currentUserId);
+function memberRoleLabel(row) {
+  return projectMemberUiValue(row?.role) === 'owner' ? 'Admin' : 'User';
 }
-
-function isLastProjectAdmin(row) {
-  return projectMemberUiValue(row?.role) === 'owner' && projectAdminCount.value <= 1;
-}
-
-function canRemoveMember(row) {
-  if (isSelfMember(row)) return false;
-  if (isLastProjectAdmin(row)) return false;
-  return true;
-}
-
-const canInvite = computed(() => {
-  const email = String(props.inviteEmail || '').trim();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-});
 </script>
 
 <template>
@@ -332,117 +313,36 @@ const canInvite = computed(() => {
         </section>
 
         <section v-else-if="section === 'people'">
-          <OwningTeamPanel
-            v-if="canManage || form.team_id"
-            :team-id="form.team_id ? String(form.team_id) : ''"
-            :project-id="form.id"
-            :project-name="form.name"
-            :can-manage="canManage"
-            @renamed="emit('team-renamed', $event)"
-            @reassigned="emit('team-reassigned', $event)"
-          />
-          <div class="card p-3" :class="{ 'mt-3': canManage || form.team_id }">
-            <h5 class="card-title mb-3">Project people</h5>
-            <template v-if="canManage">
-              <p class="small text-muted mb-3">
-                After the team above is set, invite people in that lab by email.
-                They join this project and the owning team. If they are already on the project, nothing changes.
-              </p>
-              <div class="row g-2 align-items-end mb-3">
-                <div class="col-md-4">
-                  <label class="form-label small mb-0">Email</label>
-                  <input
-                    type="email"
-                    class="form-control form-control-sm"
-                    :value="inviteEmail"
-                    placeholder="name@example.org"
-                    @input="emit('update:inviteEmail', $event.target.value)"
-                  />
-                </div>
-                <div class="col-md-3">
-                  <label class="form-label small mb-0">Name (optional)</label>
-                  <input
-                    type="text"
-                    class="form-control form-control-sm"
-                    :value="inviteName"
-                    @input="emit('update:inviteName', $event.target.value)"
-                  />
-                </div>
-                <div class="col-md-3">
-                  <label class="form-label small mb-0">Role</label>
-                  <select
-                    class="form-select form-select-sm"
-                    :value="inviteRole"
-                    @change="emit('update:inviteRole', $event.target.value)"
-                  >
-                    <option value="owner">Admin</option>
-                    <option value="editor">User</option>
-                  </select>
-                </div>
-                <div class="col-md-2">
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-primary w-100"
-                    :disabled="savingMembers || !canInvite"
-                    @click="emit('invite-member')"
-                  >
-                    Invite
-                  </button>
-                </div>
-              </div>
-              <div v-if="inviteUrl" class="alert alert-warning py-2 small">
-                Invitation link (share if email did not send):
-                <code class="d-block user-select-all mt-1">{{ inviteUrl }}</code>
-              </div>
-            </template>
-            <p v-else class="small text-muted mb-3">
-              Contact an Admin to change who is on the project.
+          <div class="card p-3">
+            <h5 class="card-title mb-3">People</h5>
+            <p class="small text-muted mb-3">
+              Who can access this project’s data.
+              Admins invite and manage people from
+              <router-link :to="{ name: 'users' }">Admin home → People</router-link>.
             </p>
 
             <div v-if="memberRows.length === 0" class="small text-muted">No members yet.</div>
-            <div
-              v-for="row in memberRows"
-              :key="row.user_id"
-              class="row g-2 align-items-end mb-2"
-            >
-              <div class="col-7">
-                <div class="fw-semibold">
-                  {{ memberDisplayName(row) }}
-                  <span
-                    v-for="t in row.home_teams || []"
-                    :key="t.id"
-                    class="badge ms-1"
-                    :class="row.is_collaborator ? 'text-bg-info' : 'text-bg-light border'"
-                  >{{ t.name }}</span>
+            <ul v-else class="list-group list-group-flush">
+              <li
+                v-for="row in memberRows"
+                :key="row.user_id"
+                class="list-group-item px-0 d-flex flex-wrap justify-content-between align-items-center gap-2"
+              >
+                <div class="min-w-0">
+                  <div class="fw-semibold text-truncate">
+                    {{ memberDisplayName(row) }}
+                    <span
+                      v-for="t in row.home_teams || []"
+                      :key="t.id"
+                      class="badge ms-1"
+                      :class="row.is_collaborator ? 'text-bg-info' : 'text-bg-light border'"
+                    >{{ t.name }}</span>
+                  </div>
+                  <div class="small text-muted text-truncate">{{ row.email }}</div>
                 </div>
-                <div class="small text-muted">{{ row.email }}</div>
-              </div>
-              <div class="col-3">
-                <select
-                  v-if="canManage"
-                  class="form-select form-select-sm"
-                  :value="projectMemberUiValue(row.role)"
-                  :disabled="savingMembers || isLastProjectAdmin(row)"
-                  @change="emit('change-member-role', row, $event.target.value)"
-                >
-                  <option value="owner" :disabled="row.is_collaborator">Admin</option>
-                  <option value="editor">User</option>
-                </select>
-                <span v-else class="badge text-bg-secondary">
-                  {{ projectMemberUiValue(row.role) === 'owner' ? 'Admin' : 'User' }}
-                </span>
-              </div>
-              <div v-if="canManage" class="col-2">
-                <button
-                  type="button"
-                  class="btn btn-sm btn-outline-danger w-100"
-                  :disabled="savingMembers || !canRemoveMember(row)"
-                  @click="emit('delete-member', row)"
-                >
-                  Remove
-                </button>
-              </div>
-            </div>
+                <span class="badge text-bg-secondary flex-shrink-0">{{ memberRoleLabel(row) }}</span>
+              </li>
+            </ul>
           </div>
           <TeamAiSettings
             v-if="canManage && form.team_id"
@@ -490,11 +390,11 @@ const canInvite = computed(() => {
                 <div>Slug</div>
                 <div class="font-monospace text-break user-select-all">{{ form.slug }}</div>
               </div>
-              <div>
-                Team: {{ teamLabel }}
-                <span v-if="form.team_id"> · Rename and manage members on <strong>Project people</strong></span>
-                <span v-if="createdByLabel"> · Created by {{ createdByLabel }}</span>
-                <span v-if="createdAtLabel"> · {{ createdAtLabel }}</span>
+              <div v-if="createdByLabel || createdAtLabel">
+                <span v-if="createdByLabel">Created by {{ createdByLabel }}</span>
+                <span v-if="createdAtLabel">
+                  <template v-if="createdByLabel"> · </template>{{ createdAtLabel }}
+                </span>
               </div>
             </div>
             <div class="d-flex justify-content-end">
@@ -509,6 +409,18 @@ const canInvite = computed(() => {
               </button>
             </div>
           </div>
+
+          <OwningTeamPanel
+            v-if="form.team_id || canManage"
+            class="mt-3"
+            :team-id="form.team_id ? String(form.team_id) : ''"
+            :project-id="form.id"
+            :project-name="form.name"
+            :can-manage="canManage"
+            :show-members="false"
+            @renamed="emit('team-renamed', $event)"
+            @reassigned="emit('team-reassigned', $event)"
+          />
 
           <div class="card p-3 mt-3">
             <h5 class="card-title mb-2">Linked datasets</h5>

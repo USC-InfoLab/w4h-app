@@ -69,14 +69,17 @@
   /* Do not use primary for on-dark text — keep emphasis readable white/gray */
   --bs-primary-text-emphasis: #f1c0c1;
   --bs-primary-bg-subtle: #2b0d0d;
-  --bs-primary-border-subtle: #661a1a;
+  /* Bootstrap dark borders (~#495057 / 15% white) sit below 3:1 on charcoal. */
+  --bs-border-color: #8a929a;
+  --bs-border-color-translucent: rgba(255, 255, 255, 0.32);
+  --bs-primary-border-subtle: #d4a3a3;
   /* Official Gold — stay gold on hover (underline conveys hover, not a color change) */
   --bs-link-color: var(--w4h-gold);
   --bs-link-hover-color: var(--w4h-gold);
   --bs-link-color-rgb: var(--w4h-gold-rgb);
   --bs-focus-ring-color: rgba(var(--w4h-gold-rgb), 0.35);
   --w4h-callout-bg: var(--bs-tertiary-bg, #2b3035);
-  --w4h-callout-border: var(--bs-border-color, #495057);
+  --w4h-callout-border: var(--bs-border-color, #8a929a);
   --w4h-callout-color: var(--bs-body-color, #dee2e6);
   --w4h-callout-heading: var(--bs-emphasis-color, #fff);
   --w4h-active-fg: #ffffff;
@@ -366,6 +369,14 @@ body.w4h-guest {
 
 body.w4h-chat-open {
   padding-right: var(--w4h-chat-width, 420px);
+}
+
+body.w4h-chat-fullscreen {
+  overflow: hidden;
+}
+
+body.w4h-chat-fullscreen .navbar.fixed-top {
+  z-index: 1;
 }
 
 @media (max-width: 767.98px) {

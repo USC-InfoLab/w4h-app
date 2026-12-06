@@ -24,6 +24,7 @@ const routes = [
   { path: '/projects/:id', name: 'projectWorkspace', component: () => import('../views/ProjectWorkspaceView.vue'), props: true, meta: { requiresAuth: true } },
   { path: '/contributions', name: 'contributions', component: () => import('../views/ContributionsView.vue'), meta: { requiresAuth: true } },
   { path: '/contributions/:slug', name: 'contributionDetail', component: () => import('../views/ContributionDetailView.vue'), props: true, meta: { requiresAuth: true } },
+  { path: '/team/modules/:slug', name: 'teamModuleDetail', component: () => import('../views/TeamModuleDetailView.vue'), props: true, meta: { requiresAuth: true } },
   { path: '/packages', redirect: '/contributions' },
   { path: '/packages/:slug', redirect: (to) => ({ name: 'contributionDetail', params: { slug: to.params.slug } }) },
   { path: '/userProfileEdit', name: 'userProfileEdit', component: () => import('../views/UserProfileEdit.vue'), meta: { requiresAuth: true } },

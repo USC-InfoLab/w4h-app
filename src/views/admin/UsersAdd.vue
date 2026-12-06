@@ -58,47 +58,20 @@
             />
           </div>
 
-          <div class="mb-4">
-            <div class="form-label">Role</div>
-            <div v-if="platformInviteAdmin" class="row g-2">
-              <div class="col-12 col-sm-6">
-                <button
-                  type="button"
-                  class="invite-pick"
-                  :class="{ 'is-selected': platformRole === USER_ROLES.TEAM_ADMIN }"
-                  @click="platformRole = USER_ROLES.TEAM_ADMIN"
-                >
-                  <span class="invite-pick-title">Admin</span>
-                  <span class="invite-pick-hint">Creates their own lab</span>
-                </button>
-              </div>
-              <div class="col-12 col-sm-6">
-                <button
-                  type="button"
-                  class="invite-pick"
-                  :class="{ 'is-selected': platformRole === USER_ROLES.SUPER_ADMIN }"
-                  @click="platformRole = USER_ROLES.SUPER_ADMIN"
-                >
-                  <span class="invite-pick-title">Super admin</span>
-                  <span class="invite-pick-hint">Platform operator</span>
-                </button>
-              </div>
-            </div>
-            <div v-else class="row g-2">
-              <div v-for="option in roleOptions" :key="option.value" class="col-12 col-sm-6">
-                <button
-                  type="button"
-                  class="invite-pick"
-                  :class="{ 'is-selected': form.role === option.value }"
-                  @click="form.role = option.value"
-                >
-                  <span class="invite-pick-title">{{ option.text }}</span>
-                  <span class="invite-pick-hint">{{ roleHint(option.value) }}</span>
-                </button>
-              </div>
-            </div>
-            <div v-if="roleHelp" class="invite-info mt-2">{{ roleHelp }}</div>
-          </div>
+          <InviteRolePicks
+            v-if="platformInviteAdmin"
+            class="mb-4"
+            v-model="platformRole"
+            :options="platformRoleOptions"
+            :help="roleHelp"
+          />
+          <InviteRolePicks
+            v-else
+            class="mb-4"
+            v-model="form.role"
+            :options="labRoleOptions"
+            :help="roleHelp"
+          />
 
           <div v-if="platformInviteAdmin" class="mb-3">
             <div class="form-label">Team</div>
@@ -171,6 +144,7 @@ import { useRoute } from 'vue-router';
 import { api, authHeaders } from '../../utils/api';
 import { APP_NAME } from '@/utils/defs';
 import { USER_ROLES, TEAM_MEMBER_ROLES, roleLabel } from '@/utils/roles';
+import InviteRolePicks from '@/components/InviteRolePicks.vue';
 import { useTeamContext } from '@/composables/useTeamContext';
 
 const route = useRoute();
@@ -234,6 +208,19 @@ function roleHint(value) {
   if (value === USER_ROLES.PROJECT_USER) return 'Chosen projects';
   return '';
 }
+
+const platformRoleOptions = [
+  { value: USER_ROLES.TEAM_ADMIN, title: 'Admin', hint: 'Creates their own lab' },
+  { value: USER_ROLES.SUPER_ADMIN, title: 'Super admin', hint: 'Platform operator' },
+];
+
+const labRoleOptions = computed(() =>
+  roleOptions.value.map((option) => ({
+    value: option.value,
+    title: option.text,
+    hint: roleHint(option.value),
+  }))
+);
 
 const roleHelp = computed(() => {
   const role = platformInviteAdmin.value ? platformRole.value : form.value.role;
@@ -440,39 +427,6 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.invite-pick {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.15rem;
-  width: 100%;
-  padding: 0.75rem 0.9rem;
-  border: 1px solid var(--bs-border-color);
-  border-radius: 0.5rem;
-  background: var(--bs-body-bg);
-  color: inherit;
-  text-align: left;
-}
-
-.invite-pick:hover,
-.invite-pick:focus-visible {
-  border-color: var(--bs-primary);
-}
-
-.invite-pick.is-selected {
-  border-color: var(--bs-primary);
-  box-shadow: 0 0 0 1px var(--bs-primary);
-}
-
-.invite-pick-title {
-  font-weight: 600;
-}
-
-.invite-pick-hint {
-  font-size: 0.8rem;
-  color: var(--bs-secondary-color);
-}
-
 .invite-info {
   padding: 0.65rem 0.8rem;
   border-radius: 0.4rem;

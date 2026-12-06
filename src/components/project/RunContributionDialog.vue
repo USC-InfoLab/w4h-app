@@ -4,7 +4,14 @@ import { Modal } from 'bootstrap';
 import { api, authHeaders } from '@/utils/api';
 import { contributionKinds } from '@/utils/contributionKinds';
 import { resolveRunSlug, importerSlugForDataset } from '@/utils/importerSlugForDataset';
-import { suggestImporter, readCsvHeaders, pathMatchesHint } from '@/utils/importerDetect';
+import {
+  readCsvHeaders,
+  pathMatchesHint,
+} from '@/utils/importerDetect';
+import { planImportWizard, otherExportFormat, participantKeyFromPath, fileKindLabel, vendorDocsForStep } from '@/utils/knownWearables';
+import { peekFile, peekModeLabel, PEEK_LINES, BINARY_EXTS, extOfPath } from '@/utils/textPeek';
+import FilePeekPane from '@/components/project/FilePeekPane.vue';
+import ImportFileTable from '@/components/project/ImportFileTable.vue';
 
 const props = defineProps({
   variant: {
@@ -17,11 +24,16 @@ const props = defineProps({
   catalogRunTargets: { type: Array, default: () => [] },
   canManage: { type: Boolean, default: false },
   projectId: { type: String, default: '' },
+  /** Render in the dataset card instead of a Bootstrap modal. */
+  embedded: { type: Boolean, default: false },
+  datasetId: { type: String, default: '' },
+  tableCount: { type: Number, default: 0 },
 });
 
-const emit = defineEmits(['run-complete', 'dataset-pick', 'link-existing']);
+const emit = defineEmits(['run-complete', 'dataset-pick', 'link-existing', 'dismiss']);
 
 const modalEl = ref(null);
+const panelOpen = ref(false);
 let modal = null;
 
 const runSlug = ref('');
@@ -45,7 +57,13 @@ const pickedFiles = ref([]);
 const skippedNote = ref('');
 // What the file check found: { level: 'info' | 'warning', text, undoSlug? }.
 const detectNote = ref(null);
-let beforeDrop = null;
+const detectGroups = ref([]);
+const stagedItems = ref([]);
+const fileHeadersByPath = ref(new Map());
+const importPlan = ref([]);
+const wizardIndex = ref(0);
+const wizardDoneIds = ref([]);
+const expandedSensorId = ref('');
 // Files the person dropped that will not be loaded: { path, reason: 'type' | 'outside' | 'hidden' | 'size' }.
 const skippedFiles = ref([]);
 // Files-first flow: the importer list stays hidden unless asked for or nothing matched.
@@ -56,8 +74,6 @@ const includeOptional = ref(false);
 // Same totals as w4h-api lib/contribution-uploads.js (one load).
 const MAX_UPLOAD_TOTAL_BYTES = 1024 ** 3;
 // Longest file list drawn under "Show files" (a site folder can hold thousands).
-const FILE_LIST_LIMIT = 500;
-
 // Two-line rows: name on top, folder muted underneath (Finder / Drive style).
 function fileName(path) {
   return String(path || '').split('/').pop();
@@ -65,6 +81,91 @@ function fileName(path) {
 function fileFolder(path) {
   const parts = String(path || '').split('/');
   return parts.length > 1 ? `${parts.slice(0, -1).join('/')}/` : '';
+}
+
+const peekPath = ref('');
+const peekMode = ref('head');
+const peekKind = ref('text');
+const peekColumns = ref([]);
+const peekRows = ref([]);
+const peekText = ref('');
+const peekMeta = ref('');
+const peekUrl = ref('');
+const peekBusy = ref(false);
+const peekError = ref('');
+let peekObjectUrl = '';
+
+function fileForPath(path) {
+  return stagedItems.value.find((row) => row.relativePath === path)?.file || null;
+}
+
+function revokePeekUrl() {
+  if (peekObjectUrl) {
+    URL.revokeObjectURL(peekObjectUrl);
+    peekObjectUrl = '';
+  }
+  peekUrl.value = '';
+}
+
+function closePeek() {
+  peekPath.value = '';
+  peekKind.value = 'text';
+  peekColumns.value = [];
+  peekRows.value = [];
+  peekText.value = '';
+  peekError.value = '';
+  peekMeta.value = '';
+  revokePeekUrl();
+}
+
+async function openPeek(path, mode = 'head') {
+  const sameFile = peekPath.value === path;
+  peekPath.value = path;
+  peekMode.value = mode === 'tail' ? 'tail' : 'head';
+  peekBusy.value = true;
+  peekError.value = '';
+  if (!sameFile) {
+    peekColumns.value = [];
+    peekRows.value = [];
+    peekText.value = '';
+    revokePeekUrl();
+  }
+  try {
+    const file = fileForPath(path);
+    if (!file) throw new Error('That file is no longer in this drop.');
+    const ext = extOfPath(path);
+    if (ext === 'pdf') {
+      peekObjectUrl = URL.createObjectURL(file);
+      peekUrl.value = peekObjectUrl;
+      peekKind.value = 'pdf';
+      peekMeta.value = `${formatBytes(file.size)} · PDF`;
+      return;
+    }
+    if (BINARY_EXTS.includes(ext)) {
+      const known = otherExportFormat(ext);
+      peekKind.value = 'binary';
+      peekMeta.value = `${formatBytes(file.size)} · .${ext}`;
+      peekText.value = known
+        ? `${known.label}. ${known.why} Binary files are not previewed here.`
+        : `This .${ext} file is binary. W4H does not decode it in the browser.`;
+      return;
+    }
+    const result = await peekFile(file, peekMode.value, path);
+    peekKind.value = result.kind;
+    peekColumns.value = result.columns || [];
+    peekRows.value = result.rows || [];
+    peekText.value = result.text || '';
+    const delim = result.delimiter === 'tab' ? 'tab-separated' : '';
+    peekMeta.value = [peekModeLabel(peekMode.value, result), delim, `${formatBytes(file.size)} on disk`]
+      .filter(Boolean)
+      .join(' · ');
+  } catch (e) {
+    peekKind.value = 'text';
+    peekMeta.value = '';
+    peekError.value = e.message || 'Could not read this file.';
+  } finally {
+    peekBusy.value = false;
+  }
 }
 const dropBlocked = ref(false);
 const fileError = ref('');
@@ -111,6 +212,7 @@ function pollRun(runId) {
         stopPolling();
         if (res.data.status === 'succeeded') {
           emit('run-complete', { datasetId: runDatasetId.value, slug: runSlug.value });
+          if (!isAnalysis.value) onWizardLoadSucceeded();
         }
       }
     } catch (e) {
@@ -255,16 +357,67 @@ const showDropZone = computed(
   () => filesFirst.value || activeIsFileImporter.value || choosingImporter.value
 );
 const hasDropped = computed(
-  () => pickedFiles.value.length > 0 || skippedFiles.value.length > 0 || optionalFiles.value.length > 0
+  () => stagedItems.value.length > 0
+    || pickedFiles.value.length > 0
+    || skippedFiles.value.length > 0
+    || optionalFiles.value.length > 0
 );
 
 function bytesOf(list) {
   return list.reduce((sum, item) => sum + (item.file?.size || 0), 0);
 }
 function formatBytes(n) {
-  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`;
-  if (n >= 1024 ** 2) return `${Math.round(n / 1024 ** 2)} MB`;
-  return `${Math.max(1, Math.round(n / 1024))} KB`;
+  const x = Number(n) || 0;
+  if (x <= 0) return '0 B';
+  if (x >= 1024 ** 3) return `${(x / 1024 ** 3).toFixed(1)} GB`;
+  if (x >= 1024 ** 2) return `${Math.round(x / 1024 ** 2)} MB`;
+  if (x >= 1024) return `${Math.round(x / 1024)} KB`;
+  return `${x} B`;
+}
+
+function isCurrentLoadRow(row) {
+  return Boolean(row?.kind === 'load' && currentWizard.value?.id === row.id);
+}
+
+function rowBytes(row) {
+  const want = new Set(row?.paths || []);
+  return stagedItems.value.reduce((sum, item) => (
+    want.has(item.relativePath) ? sum + (item.file?.size || 0) : sum
+  ), 0);
+}
+
+function rowCsvCount(row) {
+  return isCurrentLoadRow(row) ? pickedFiles.value.length : Number(row?.count || 0);
+}
+
+function rowCsvBytes(row) {
+  return isCurrentLoadRow(row) ? bytesOf(pickedFiles.value) : rowBytes(row);
+}
+
+function rowOptionalCount(row) {
+  return isCurrentLoadRow(row) ? optionalFiles.value.length : 0;
+}
+
+/** Rough heap+index size once CSVs are in Postgres. Not loaded rows stay 0. */
+function rowDbBytes(row) {
+  if (row?.kind !== 'load') return 0;
+  let bytes = rowCsvBytes(row);
+  if (isCurrentLoadRow(row) && includeOptional.value) bytes += bytesOf(optionalFiles.value);
+  return Math.round(bytes * 1.6);
+}
+
+function isAvroPath(path) {
+  return /\.avro$/i.test(String(path || ''));
+}
+
+function vendorHref(url) {
+  const s = String(url || '').trim();
+  return /^https:\/\//i.test(s) ? s : '';
+}
+
+function vendorDocsForRow(row) {
+  const input = fileImporters.value.find((c) => c.slug === row?.importerSlug)?.file_input;
+  return vendorDocsForStep(row, input);
 }
 const optionalGroups = computed(() => {
   const rules = filePrompt.value?.optional_files || [];
@@ -283,17 +436,19 @@ const filesToUpload = computed(() => [
   ...(includeOptional.value && !optionalTooBig.value ? optionalFiles.value : []),
 ]);
 const showImporterSelect = computed(() => {
+  if (showSensorCards.value) return false;
   if (!showContributionPicker.value) return false;
   if (!filesFirst.value) return true;
   return manualPick.value || (hasDropped.value && !runSlug.value);
 });
 // Keep the menu under the drop zone when the user asked for it there — not at the top of the dialog.
 const importerSelectBelow = computed(() => {
-  if (!showImporterSelect.value || isAnalysis.value) return false;
-  if (manualPick.value && fileImporters.value.length > 0) return true;
-  return filesFirst.value && hasDropped.value && !runSlug.value;
+  if (!showImporterSelect.value || isAnalysis.value || filesFirst.value) return false;
+  return Boolean(manualPick.value && fileImporters.value.length > 0);
 });
-const importerSelectTop = computed(() => showImporterSelect.value && !importerSelectBelow.value);
+const importerSelectTop = computed(
+  () => showImporterSelect.value && !importerSelectBelow.value && !filesFirst.value,
+);
 
 const skippedGroups = computed(() => {
   const prompt = filePrompt.value || {};
@@ -310,17 +465,120 @@ const skippedGroups = computed(() => {
     const rule = rules.find((r) => (r.match || []).some((m) => pathMatchesHint(f.path, m)));
     if (rule) add(`rule:${rule.label}`, rule.label, rule.why, f.path);
     else if (f.reason === 'hidden') add('hidden', 'Hidden system files', 'Files your computer adds (for example .DS_Store), not data.', f.path);
-    else if (f.reason === 'size') add('size', 'Files over 200 MB', 'Over the per-file upload limit. Load them from the command line instead.', f.path);
+    else if (f.reason === 'size') {
+      add(
+        'size',
+        'Files larger than 1 GB',
+        'One file cannot be bigger than one Load (1 GB). Use Prefer the command line, or split the export.',
+        f.path,
+      );
+    }
+    else if (f.reason === 'quota') {
+      add(
+        'quota',
+        'Over the 1 GB load cap',
+        pickedFiles.value.length
+          ? 'This Load stays under 1 GB so the rest of these files are left for another Load of this sensor, or Prefer the command line.'
+          : 'This Load is capped at 1 GB. Drop fewer files, load again, or use Prefer the command line.',
+        f.path,
+      );
+    }
     else if (f.reason === 'outside') add('outside', 'Other files', prompt.outside_include || 'Not in the folder this importer reads.', f.path);
+    else if (f.reason === 'other_device') {
+      add(
+        `other:${f.otherSlug || f.otherTitle}`,
+        `Files for ${f.otherTitle || 'another device'}`,
+        'Not in this load. After this Import finishes, Import… again and drop only that device’s folder (not the whole study dump).',
+        f.path,
+      );
+    }
     else {
       const name = f.path.split('/').pop() || '';
       const ext = name.includes('.') ? name.slice(name.lastIndexOf('.')).toLowerCase() : '';
-      add(`ext:${ext}`, ext ? `${ext} files` : 'Files without an extension', `This importer reads only ${accepted || '.csv'} files.`, f.path);
+      const known = otherExportFormat(ext);
+      if (known) add(`ext:${ext}`, known.label, known.why, f.path);
+      else {
+        const why = runSlug.value
+          ? `This importer reads only ${accepted || '.csv'} files.`
+          : 'W4H file importers in this install load CSV (EmbracePlus also zip / Avro). This format is not loaded.';
+        add(`ext:${ext}`, ext ? `${ext} files` : 'Files without an extension', why, f.path);
+      }
     }
   }
   return [...groups.values()].sort((a, b) => b.count - a.count);
 });
 const skippedTotal = computed(() => skippedFiles.value.length);
+
+const wizardSteps = computed(() =>
+  importPlan.value.filter((s) => s.kind === 'load' || s.kind === 'known' || s.kind === 'unknown')
+);
+const currentWizard = computed(() => wizardSteps.value[wizardIndex.value] || null);
+const wizardActive = computed(() => wizardSteps.value.length > 1);
+const showSensorCards = computed(
+  () => filesFirst.value && hasDropped.value && importPlan.value.length > 0
+);
+const overviewRows = computed(() => importPlan.value);
+const dialogSizeClass = computed(() => (
+  isAnalysis.value
+    ? 'modal-lg modal-dialog-scrollable'
+    : 'modal-xl modal-dialog-centered modal-dialog-scrollable'
+));
+
+function peekBelongsToRow(row) {
+  if (!peekPath.value || !row) return false;
+  if ((row.paths || []).includes(peekPath.value)) return true;
+  if ((row.extraPaths || []).includes(peekPath.value)) return true;
+  if (!isCurrentLoadRow(row)) return false;
+  return pickedFiles.value.some((item) => item.relativePath === peekPath.value)
+    || optionalFiles.value.some((item) => item.relativePath === peekPath.value);
+}
+
+function sizeOfPath(path) {
+  return stagedItems.value.find((row) => row.relativePath === path)?.file?.size || 0;
+}
+
+function kindForPath(path, extra = false) {
+  return fileKindLabel(path, extra, fileHeadersByPath.value.get(path) || []);
+}
+
+function tableRowFromPath(path, kind, optional) {
+  return {
+    path,
+    name: fileName(path),
+    folder: fileFolder(path),
+    participant: participantKeyFromPath(path) || '—',
+    kind,
+    optional: Boolean(optional),
+    size: sizeOfPath(path),
+  };
+}
+
+function extraPathsForCurrent() {
+  return currentWizard.value?.extraPaths || [];
+}
+
+function fileTableRowsForLoad() {
+  const rows = [
+    ...pickedFiles.value.map((item) => tableRowFromPath(item.relativePath, kindForPath(item.relativePath), false)),
+    ...optionalFiles.value.map((item) => tableRowFromPath(item.relativePath, kindForPath(item.relativePath, true), true)),
+  ];
+  for (const path of extraPathsForCurrent()) {
+    rows.push(tableRowFromPath(path, kindForPath(path, true), false));
+  }
+  return rows;
+}
+
+function fileTableRowsForRow(row) {
+  if (isCurrentLoadRow(row)) return fileTableRowsForLoad();
+  const extra = new Set(row?.extraPaths || []);
+  return [...(row?.paths || []), ...(row?.extraPaths || [])].map((path) => (
+    tableRowFromPath(
+      path,
+      row?.kind === 'surveys' && !extra.has(path) ? 'Note' : kindForPath(path, extra.has(path)),
+      isAvroPath(path),
+    )
+  ));
+}
 
 function allFileImporterExtensions() {
   const out = new Set();
@@ -355,6 +613,7 @@ const importerBlurb = computed(() => {
 
 // Loaded dataset + an importer other than the one that loaded it.
 const importerMismatch = computed(() => {
+  if (wizardActive.value) return '';
   if (isAnalysis.value || runTargetEmpty.value || !runSlug.value) return '';
   const row = [...props.localRunTargets, ...props.catalogRunTargets].find(
     (d) => d.id === runDatasetId.value
@@ -465,13 +724,28 @@ function open(options = {}) {
           contributions: props.contributions,
           fallback: true,
         });
-  modal?.show();
+  if (props.embedded) {
+    panelOpen.value = true;
+  } else if (modal) {
+    modal.show();
+  }
   refreshDependents();
   refreshSignals();
 }
 
 function close() {
+  if (props.embedded) {
+    panelOpen.value = false;
+    clearPickedFiles();
+    emit('dismiss');
+    return;
+  }
   modal?.hide();
+}
+
+function cancelImport() {
+  if (busy.value) return;
+  clearPickedFiles();
 }
 
 function clearPickedFiles() {
@@ -481,10 +755,16 @@ function clearPickedFiles() {
   skippedNote.value = '';
   skippedFiles.value = [];
   detectNote.value = null;
-  beforeDrop = null;
+  detectGroups.value = [];
+  stagedItems.value = [];
+  importPlan.value = [];
+  wizardIndex.value = 0;
+  wizardDoneIds.value = [];
+  expandedSensorId.value = '';
   dropBlocked.value = false;
   fileError.value = '';
   dragDepth.value = 0;
+  closePeek();
 }
 
 function entryPath(entry) {
@@ -502,163 +782,178 @@ function shortTitle(c) {
   return String(c?.title || c?.slug || '').split(' — ')[0];
 }
 
-async function addPickedFiles(fileList, { detect = true } = {}) {
-  const entries = [...(fileList || [])];
-  const paths = entries.map(entryPath);
-  if (detect) {
-    beforeDrop = {
-      files: [...pickedFiles.value],
-      optional: [...optionalFiles.value],
-      skipped: [...skippedFiles.value],
-      slug: runSlug.value,
-      entries,
-    };
-  }
-  detectNote.value = null;
-  if (detect && fileImporters.value.length) {
-    // Header lines only, read locally; nothing is uploaded until Load.
-    const files = await Promise.all(entries.slice(0, 500).map(async (entry) => {
-      const file = entry?.file || entry;
-      return { path: entryPath(entry), headers: await readCsvHeaders(file) };
-    }));
-    const found = suggestImporter(files, fileImporters.value);
-    const current = props.contributions.find((c) => c.slug === runSlug.value) || null;
-    let target = found.best ? props.contributions.find((c) => c.slug === found.best.slug) : null;
-    const hasZip = paths.some((rel) => rel.toLowerCase().endsWith('.zip'));
-    if (!target && !found.ambiguous.length && hasZip && !acceptedExtensions(current?.file_input).includes('zip')) {
-      // A zip's contents are not visible here; if only one importer takes zips, it is that one.
-      const zipImporters = fileImporters.value.filter((c) => acceptedExtensions(c.file_input).includes('zip'));
-      if (zipImporters.length === 1) target = zipImporters[0];
-    }
-    if (target && target.slug !== runSlug.value) {
-      const prevTitle = current ? shortTitle(current) : '';
-      runSlug.value = target.slug;
-      const switchedTitle = shortTitle(target);
-      detectNote.value = {
-        level: 'info',
-        text: prevTitle
-          ? `These look like ${switchedTitle} files, so the importer changed from ${prevTitle}.`
-          : `These look like ${switchedTitle} files.`,
-        undoSlug: prevTitle ? current.slug : '',
-        undoTitle: prevTitle,
-        recognized: true,
-        recognizedSlug: target.slug,
-      };
-    } else if (found.ambiguous.length) {
-      detectNote.value = {
-        level: 'warning',
-        text: `These files could be for ${found.ambiguous.map((m) => m.title.split(' — ')[0]).join(' or ')}. Choose the importer above.`,
-      };
-    } else if (!target && current?.file_input) {
-      detectNote.value = {
-        level: 'warning',
-        text: `These files don't look like what ${shortTitle(current)} reads. Check the importer above: it stops without loading anything if it does not recognize the files.`,
-      };
-    } else if (!target && !current) {
-      detectNote.value = {
-        level: 'warning',
-        text: "W4H couldn't tell which importer these files are for. Choose one above.",
-      };
-    }
-  }
-  const prompt = props.contributions.find((c) => c.slug === runSlug.value)?.file_input
-    || (choosingImporter.value ? { accept: allFileImporterExtensions() } : {});
-  const include = prompt.include || [];
-  const keepIncluded = include.length > 0 && paths.some((rel) => pathMatches(rel, include));
-  const next = [...pickedFiles.value];
-  const optional = [...optionalFiles.value];
-  const optionalRules = prompt.optional_files || [];
-  let skippedZip = 0;
-  let skippedOther = 0;
-  let sizeError = '';
-  const skipped = [...skippedFiles.value];
-  const skip = (path, reason) => {
-    if (!skipped.some((x) => x.path === path)) skipped.push({ path, reason });
-  };
-  for (const entry of entries) {
+
+function mergeStaged(fileList) {
+  const next = [...stagedItems.value];
+  for (const entry of fileList || []) {
     const file = entry?.file || entry;
     const rel = entryPath(entry);
     const parts = rel.split('/').filter(Boolean);
-    const name = (parts[parts.length - 1] || '').toLowerCase();
-    if (!file || parts.some((part) => part === '.' || part === '..' || part.startsWith('.'))) {
-      skippedOther += 1;
-      skip(rel, 'hidden');
-      continue;
-    }
+    if (!file || parts.some((part) => part === '.' || part === '..' || part.startsWith('.'))) continue;
+    const item = { file, relativePath: parts.join('/') };
+    const at = next.findIndex((row) => row.relativePath === item.relativePath);
+    if (at >= 0) next.splice(at, 1, item);
+    else next.push(item);
+  }
+  stagedItems.value = next;
+}
+
+function applyCurrentWizardStep() {
+  const step = wizardSteps.value[wizardIndex.value];
+  detectNote.value = null;
+  fileError.value = '';
+  skippedNote.value = '';
+  dropBlocked.value = false;
+  if (!step) {
+    pickedFiles.value = [];
+    skippedFiles.value = [];
+    optionalFiles.value = [];
+    includeOptional.value = false;
+    return;
+  }
+  runSlug.value = step.canLoad && step.importerSlug ? step.importerSlug : '';
+  if (!step.canLoad) {
+    pickedFiles.value = [];
+    skippedFiles.value = [];
+    optionalFiles.value = [];
+    includeOptional.value = false;
+    return;
+  }
+  const want = new Set(step.paths);
+  const entries = stagedItems.value.filter((row) => want.has(row.relativePath));
+  const prompt = props.contributions.find((c) => c.slug === runSlug.value)?.file_input || {};
+  const include = prompt.include || [];
+  const paths = entries.map((row) => row.relativePath);
+  const keepIncluded = include.length > 0 && paths.some((rel) => pathMatches(rel, include));
+  const next = [];
+  const optional = [];
+  const skipped = [];
+  const optionalRules = prompt.optional_files || [];
+  const skip = (path, reason) => {
+    if (!skipped.some((x) => x.path === path)) skipped.push({ path, reason });
+  };
+  for (const item of entries) {
+    const rel = item.relativePath;
+    const name = (rel.split('/').pop() || '').toLowerCase();
     const ext = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : '';
     if (optionalRules.some((r) => (r.match || []).some((m) => pathMatchesHint(rel, m)))) {
-      const item = { file, relativePath: parts.join('/') };
-      const at = optional.findIndex((row) => row.relativePath === item.relativePath);
-      if (at >= 0) optional.splice(at, 1, item);
-      else optional.push(item);
+      optional.push(item);
       continue;
     }
     const allowed = acceptedExtensions(prompt);
     if (!allowed.includes(ext)) {
-      if (ext === 'zip') skippedZip += 1;
-      else skippedOther += 1;
-      skip(parts.join('/'), 'type');
+      skip(rel, 'type');
       continue;
     }
     if (ext === 'csv' && keepIncluded && !pathMatches(rel, include)) {
-      skippedOther += 1;
-      skip(parts.join('/'), 'outside');
+      skip(rel, 'outside');
       continue;
     }
-    if (file.size > 200 * 1024 * 1024) {
-      sizeError = `"${parts[parts.length - 1]}" exceeds the 200MB per-file limit.`;
-      skip(parts.join('/'), 'size');
-      continue;
-    }
-    const item = { file, relativePath: parts.join('/') };
-    const existing = next.findIndex((row) => row.relativePath === item.relativePath);
-    if (existing >= 0) next.splice(existing, 1, item);
-    else next.push(item);
+    next.push(item);
   }
   if (next.length > MAX_PICKED_FILES) {
     pickedFiles.value = [];
     dropBlocked.value = true;
-    fileError.value = '';
     skippedNote.value = `This folder has ${next.length} files, over the limit of ${MAX_PICKED_FILES}.`;
     return;
   }
   pickedFiles.value = next;
   optionalFiles.value = optional;
-  // Tick the large optional files when the whole load fits in one upload.
-  includeOptional.value = optional.length > 0 && bytesOf(next) + bytesOf(optional) <= MAX_UPLOAD_TOTAL_BYTES;
+  includeOptional.value = false;
   skippedFiles.value = skipped;
-  fileError.value = sizeError;
-  const rejected = skippedZip + skippedOther;
-  dropBlocked.value = next.length === 0 && optional.length === 0 && rejected > 0;
-  if (!rejected) {
-    skippedNote.value = '';
-    return;
-  }
-  const bits = [];
-  if (skippedZip) bits.push(`${skippedZip} zip ${skippedZip === 1 ? 'file' : 'files'}`);
-  if (skippedOther) bits.push(`${skippedOther} ${skippedOther === 1 ? 'file that is' : 'files that are'} not CSV`);
-  const why = `Skipped ${bits.join(' and ')}.`;
-  if (next.length === 0) {
-    const extra = prompt.empty ? ` ${prompt.empty}` : (skippedZip ? ' Unzip the export and drop the folder of CSVs.' : '');
-    skippedNote.value = `${why}${extra}`.trim();
-    return;
-  }
-  skippedNote.value = prompt.ignored && skippedOther
-    ? `Ignoring ${skippedOther} ${skippedOther === 1 ? 'file' : 'files'}. ${prompt.ignored}`
-    : why;
+  dropBlocked.value = next.length === 0 && optional.length === 0;
 }
 
-function undoImporterSwitch() {
-  const undo = detectNote.value?.undoSlug;
-  if (!undo || !beforeDrop) return;
-  const { files, optional, skipped, entries } = beforeDrop;
-  pickedFiles.value = files;
-  optionalFiles.value = optional;
-  skippedFiles.value = skipped;
-  runSlug.value = undo;
-  addPickedFiles(entries, { detect: false });
-  detectNote.value = null;
+function goWizard(index) {
+  if (busy.value) return;
+  const step = wizardSteps.value[index];
+  wizardIndex.value = index;
+  expandedSensorId.value = step?.id || '';
+  run.value = null;
+  runError.value = '';
+  applyCurrentWizardStep();
 }
+
+function toggleSensorCard(row) {
+  if (busy.value) return;
+  if (expandedSensorId.value === row.id) {
+    expandedSensorId.value = '';
+    closePeek();
+    return;
+  }
+  closePeek();
+  if (row.kind === 'docs' || row.kind === 'surveys') {
+    expandedSensorId.value = row.id;
+    return;
+  }
+  const i = wizardSteps.value.findIndex((s) => s.id === row.id);
+  if (i >= 0) goWizard(i);
+  else expandedSensorId.value = row.id;
+}
+
+function skipWizardStep() {
+  const step = currentWizard.value;
+  if (!step || busy.value) return;
+  wizardDoneIds.value = [...new Set([...wizardDoneIds.value, step.id])];
+  const next = wizardSteps.value.findIndex((s, i) => i > wizardIndex.value && !wizardDoneIds.value.includes(s.id));
+  if (next >= 0) goWizard(next);
+  else expandedSensorId.value = '';
+}
+
+function onWizardLoadSucceeded() {
+  const step = currentWizard.value;
+  if (step) wizardDoneIds.value = [...new Set([...wizardDoneIds.value, step.id])];
+  const nextLoad = wizardSteps.value.findIndex((s) => s.kind === 'load' && !wizardDoneIds.value.includes(s.id));
+  if (nextLoad >= 0) goWizard(nextLoad);
+  else expandedSensorId.value = '';
+}
+
+async function rebuildWizard() {
+  const entries = stagedItems.value;
+  if (!entries.length) {
+    importPlan.value = [];
+    applyCurrentWizardStep();
+    return;
+  }
+  const inspect = [...entries]
+    .sort((a, b) => {
+      const ac = a.relativePath.toLowerCase().endsWith('.csv') ? 0 : 1;
+      const bc = b.relativePath.toLowerCase().endsWith('.csv') ? 0 : 1;
+      return ac - bc;
+    })
+    .slice(0, 800);
+  const files = await Promise.all(inspect.map(async (entry) => ({
+    path: entry.relativePath,
+    headers: await readCsvHeaders(entry.file),
+  })));
+  fileHeadersByPath.value = new Map(files.map((f) => [f.path, f.headers || []]));
+  const seen = new Set(files.map((f) => f.path));
+  for (const entry of entries) {
+    if (!seen.has(entry.relativePath)) files.push({ path: entry.relativePath, headers: [] });
+  }
+  const plan = planImportWizard(files, fileImporters.value);
+  importPlan.value = plan.steps;
+  detectGroups.value = plan.steps
+    .filter((s) => s.kind === 'load')
+    .map((s) => ({ slug: s.importerSlug, title: s.label, count: s.count }));
+  const firstLoad = wizardSteps.value.findIndex((s) => s.kind === 'load' && !wizardDoneIds.value.includes(s.id));
+  wizardIndex.value = firstLoad >= 0 ? firstLoad : 0;
+  const open = wizardSteps.value[wizardIndex.value] || importPlan.value[0];
+  expandedSensorId.value = open?.id || '';
+  applyCurrentWizardStep();
+}
+
+async function addPickedFiles(fileList) {
+  mergeStaged(fileList);
+  if (stagedItems.value.length > MAX_PICKED_FILES) {
+    pickedFiles.value = [];
+    dropBlocked.value = true;
+    skippedNote.value = `This folder has ${stagedItems.value.length} files, over the limit of ${MAX_PICKED_FILES}.`;
+    return;
+  }
+  await rebuildWizard();
+}
+
 
 function readAllEntries(dirEntry) {
   return new Promise((resolve, reject) => {
@@ -717,7 +1012,11 @@ function onFilePick(event) {
 }
 
 function removePickedFile(index) {
+  const item = pickedFiles.value[index];
   pickedFiles.value = pickedFiles.value.filter((_, i) => i !== index);
+  if (item) {
+    stagedItems.value = stagedItems.value.filter((row) => row.relativePath !== item.relativePath);
+  }
 }
 
 async function stagePickedFiles() {
@@ -786,6 +1085,7 @@ async function startRun(useFiles = false) {
     if (res.data.status === 'succeeded' || res.data.status === 'failed') {
       if (res.data.status === 'succeeded') {
         emit('run-complete', { datasetId: runDatasetId.value, slug: runSlug.value });
+        if (!isAnalysis.value) onWizardLoadSucceeded();
       }
     } else {
       pollRun(res.data.id);
@@ -800,12 +1100,21 @@ async function startRun(useFiles = false) {
 }
 
 onMounted(() => {
+  if (props.embedded) {
+    open({
+      datasetId: props.datasetId,
+      contextual: true,
+      mode: Number(props.tableCount) === 0 ? 'full' : 'update',
+    });
+    return;
+  }
   if (!modalEl.value) return;
   modal = new Modal(modalEl.value);
 });
 
 onBeforeUnmount(() => {
   stopPolling();
+  revokePeekUrl();
   modal?.dispose();
 });
 
@@ -813,15 +1122,20 @@ defineExpose({ open, close });
 </script>
 
 <template>
-  <div class="modal fade" tabindex="-1" ref="modalEl" aria-hidden="true">
-    <div class="modal-dialog">
-      <div class="modal-content">
-        <div class="modal-header">
+  <div
+    ref="modalEl"
+    :class="embedded ? 'import-embed' : 'modal fade'"
+    :tabindex="embedded ? undefined : -1"
+    :aria-hidden="embedded ? undefined : 'true'"
+  >
+    <div :class="embedded ? 'import-embed-inner' : ['modal-dialog', dialogSizeClass]">
+      <div :class="embedded ? '' : 'modal-content'">
+        <div v-if="!embedded" class="modal-header">
           <h5 class="modal-title">{{ modalTitle }}</h5>
           <button type="button" class="btn-close" aria-label="Close" @click="close"></button>
         </div>
-        <div class="modal-body">
-          <div v-if="contextualRun && !isAnalysis" class="mb-3">
+        <div :class="embedded ? 'import-embed-body' : 'modal-body'">
+          <div v-if="contextualRun && !isAnalysis && !embedded" class="mb-3">
             <div class="small text-muted mb-0">Dataset</div>
             <div class="fw-semibold">{{ fixedDatasetLabel }}</div>
             <div
@@ -1001,7 +1315,7 @@ defineExpose({ open, close });
               <!-- Files-first: keep this copy fixed — do not swap it when an importer is picked from the list. -->
               <template v-if="filesFirst">
                 <p class="fw-semibold mb-1">Drop your files or a folder here</p>
-                <p class="small text-muted mb-2">W4H recognizes the device from the file names and columns, and picks the importer.</p>
+                <p class="small text-muted mb-2">W4H autodetects the importer from file names and column headers.</p>
               </template>
               <p v-else class="mb-2">{{ filePrompt?.drop_label || 'Drop files or a folder here' }}</p>
               <div class="d-flex flex-wrap justify-content-center gap-2">
@@ -1012,6 +1326,54 @@ defineExpose({ open, close });
                   {{ filesFirst ? 'Choose folder' : folderButtonLabel }}
                 </button>
               </div>
+              <div
+                v-if="filesFirst && manualPick && showContributionPicker"
+                class="file-drop-importer text-start mt-3"
+              >
+                <label class="form-label small mb-1" for="import-constrain-importer">Only this importer</label>
+                <select
+                  id="import-constrain-importer"
+                  v-model="runSlug"
+                  class="form-select form-select-sm"
+                  :disabled="runInFlight"
+                >
+                  <option value="" disabled>Choose an importer…</option>
+                  <option v-for="c in fileImporters" :key="c.slug" :value="c.slug">
+                    {{ c.title || c.slug }}
+                  </option>
+                </select>
+                <p class="small text-muted mb-0 mt-2">
+                  Drop as usual. Other devices in the folder stay in the list; you Load this one.
+                  <button
+                    type="button"
+                    class="btn btn-link btn-sm p-0 align-baseline"
+                    :disabled="busy"
+                    @click="manualPick = false; runSlug = ''"
+                  >Use autodetection</button>
+                  <template v-if="runSlug && canManage && runDatasetId">
+                    ·
+                    <button
+                      type="button"
+                      class="btn btn-link btn-sm p-0 align-baseline"
+                      :disabled="busy || fullReimportBlocked"
+                      @click="startRun(false)"
+                    >Load this importer’s sample instead</button>
+                  </template>
+                </p>
+              </div>
+              <p
+                v-else-if="filesFirst && showContributionPicker"
+                class="small text-muted mb-0 mt-2"
+              >
+                <button
+                  type="button"
+                  class="btn btn-link btn-sm p-0 align-baseline"
+                  :disabled="busy"
+                  @click="startManualPick()"
+                >
+                  Only load one importer…
+                </button>
+              </p>
               <p v-if="pickedFiles.length > 8" class="small text-start mb-0 mt-2">
                 {{ pickedFiles.length }} files ready.
                 <button type="button" class="btn btn-link btn-sm p-0 align-baseline" :disabled="busy" @click="clearPickedFiles">Clear</button>
@@ -1033,132 +1395,183 @@ defineExpose({ open, close });
                 </li>
               </ul>
             </div>
-            <!-- After a drop: what was recognized, what loads, what does not and why. -->
+            <!-- After a drop: one list of kinds; open a row for files | preview. -->
             <div v-if="filesFirst && hasDropped" class="drop-summary">
-              <div v-if="activeContribution" class="mb-2">
-                <div class="small text-muted">Importer</div>
-                <div class="fw-semibold">{{ activeContribution.title || activeContribution.slug }}</div>
-                <div
-                  v-if="detectNote?.recognized && runSlug === detectNote.recognizedSlug"
-                  class="small text-success"
+              <p v-if="overviewRows.length > 1" class="small text-muted mb-1">
+                Load one device at a time. Open a row to examine its files, then Load.
+              </p>
+              <div class="import-groups">
+                <section
+                  v-for="row in overviewRows"
+                  :key="row.id"
+                  class="import-group"
+                  :class="{ 'is-open': expandedSensorId === row.id }"
                 >
-                  <i class="bi bi-magic me-1" aria-hidden="true"></i>Recognized from your files
-                </div>
-                <p v-if="importerBlurb" class="small mb-0 mt-1">{{ importerBlurb }}</p>
-              </div>
-              <div
-                v-if="detectNote && (detectNote.level === 'warning' || detectNote.undoSlug)"
-                class="alert small py-2 mb-2 d-flex align-items-start gap-2"
-                :class="detectNote.level === 'warning' ? 'alert-warning' : 'alert-info'"
-                role="status"
-              >
-                <span>{{ detectNote.text }}</span>
-                <button
-                  v-if="detectNote.undoSlug"
-                  type="button"
-                  class="btn btn-link btn-sm p-0 ms-auto flex-shrink-0 align-baseline"
-                  :disabled="busy"
-                  @click="undoImporterSwitch"
-                >
-                  Use {{ detectNote.undoTitle }}
-                </button>
-              </div>
-
-              <div v-if="pickedFiles.length" class="drop-summary-block mb-2">
-                <div class="fw-semibold">
-                  <template v-if="runSlug">
-                    <i class="bi bi-check-circle text-success me-1" aria-hidden="true"></i>
-                    {{ pickedFiles.length }} {{ pickedFiles.length === 1 ? 'file loads' : 'files load' }}
-                    into {{ fixedDatasetLabel || 'this dataset' }}
-                  </template>
-                  <template v-else>
-                    {{ pickedFiles.length }} {{ pickedFiles.length === 1 ? 'file' : 'files' }} ready.
-                    Choose the importer above to load {{ pickedFiles.length === 1 ? 'it' : 'them' }}.
-                  </template>
-                </div>
-                <p v-if="filePrompt?.note" class="small text-muted mb-1 mt-1">{{ withDatasetName(filePrompt.note) }}</p>
-                <details class="small">
-                  <summary class="text-muted">Show files</summary>
-                  <ul class="file-drop-list list-unstyled mb-0 mt-1">
-                    <li v-for="item in pickedFiles" :key="item.relativePath">
-                      <span class="file-entry" :title="item.relativePath">
-                        <span class="file-entry-name">{{ fileName(item.relativePath) }}</span>
-                        <span v-if="fileFolder(item.relativePath)" class="file-entry-folder"><bdi>{{ fileFolder(item.relativePath) }}</bdi></span>
+                  <div class="import-group-head">
+                  <button
+                    type="button"
+                    class="import-group-toggle"
+                    :disabled="busy"
+                    :aria-expanded="expandedSensorId === row.id ? 'true' : 'false'"
+                    @click="toggleSensorCard(row)"
+                  >
+                    <span class="import-group-title">
+                      <i
+                        class="bi me-1"
+                        :class="expandedSensorId === row.id ? 'bi-chevron-down' : 'bi-chevron-right'"
+                        aria-hidden="true"
+                      ></i>
+                      {{ row.label }}
+                    </span>
+                    <span class="import-group-meta">
+                      <template v-if="row.kind === 'surveys'">
+                        {{ row.participantCount || row.participants?.length || 0 }}
+                        {{ (row.participantCount || row.participants?.length || 0) === 1 ? 'participant' : 'participants' }}
+                        ·
+                      </template>
+                      <template v-if="row.kind === 'load'">
+                        {{ rowCsvCount(row) }} CSV
+                        <template v-if="rowOptionalCount(row)">
+                          · {{ rowOptionalCount(row) }} raw Avro optional
+                        </template>
+                      </template>
+                      <template v-else>
+                        {{ row.count }} {{ row.count === 1 ? 'file' : 'files' }}
+                      </template>
+                      <template v-if="row.extraPaths?.length">
+                        · {{ row.extraPaths.length }} Libre .txt
+                      </template>
+                      · {{ formatBytes(rowCsvBytes(row)) }}
+                      <template v-if="row.kind === 'load' && !wizardDoneIds.includes(row.id)">
+                        · ~{{ formatBytes(rowDbBytes(row)) }} in the database
+                      </template>
+                      <span
+                        class="import-group-status"
+                        :class="{
+                          'text-success': wizardDoneIds.includes(row.id) || row.kind === 'load',
+                          'text-muted': row.kind !== 'load' && !wizardDoneIds.includes(row.id),
+                        }"
+                      >
+                        ·
+                        <template v-if="wizardDoneIds.includes(row.id)">Done</template>
+                        <template v-else-if="row.kind === 'load'">
+                          <i class="bi bi-magic me-1" aria-hidden="true"></i>Recognized
+                        </template>
+                        <template v-else-if="row.kind === 'surveys' || row.kind === 'docs'">Not loaded</template>
+                        <template v-else>No importer</template>
                       </span>
-                    </li>
-                  </ul>
-                </details>
-              </div>
-              <div v-else-if="!optionalFiles.length" class="drop-summary-block drop-summary-block--warn mb-2">
-                <div class="fw-semibold">Nothing here can be loaded<template v-if="activeContribution"> by this importer</template>.</div>
-                <p v-if="filePrompt?.empty" class="small mb-0 mt-1">{{ filePrompt.empty }}</p>
-              </div>
-
-              <div v-for="g in optionalGroups" :key="g.label" class="drop-summary-block mb-2">
-                <div class="form-check mb-1">
-                  <input
-                    :id="`optional-${g.label}`"
-                    v-model="includeOptional"
-                    class="form-check-input"
-                    type="checkbox"
-                    :disabled="busy || optionalTooBig"
-                  />
-                  <label class="form-check-label fw-semibold" :for="`optional-${g.label}`">
-                    Also load {{ g.label }}: {{ g.count }} {{ g.count === 1 ? 'file' : 'files' }}, {{ formatBytes(g.bytes) }}
-                  </label>
-                </div>
-                <p class="small mb-1">{{ g.why }}</p>
-                <details class="small mb-1">
-                  <summary class="text-muted">Show files</summary>
-                  <ul class="file-drop-list list-unstyled mb-0 mt-1">
-                    <li v-for="f in g.files.slice(0, FILE_LIST_LIMIT)" :key="f">
-                      <span class="file-entry" :title="f">
-                        <span class="file-entry-name">{{ fileName(f) }}</span>
-                        <span v-if="fileFolder(f)" class="file-entry-folder"><bdi>{{ fileFolder(f) }}</bdi></span>
-                      </span>
-                    </li>
-                    <li v-if="g.files.length > FILE_LIST_LIMIT" class="text-muted">
-                      and {{ g.files.length - FILE_LIST_LIMIT }} more
-                    </li>
-                  </ul>
-                </details>
-                <p v-if="optionalTooBig" class="small text-warning-emphasis mb-0">
-                  With them this load is {{ formatBytes(bytesOf(pickedFiles) + bytesOf(optionalFiles)) }}, over the
-                  {{ formatBytes(MAX_UPLOAD_TOTAL_BYTES) }} limit for one load, so they are left out. Drop fewer participants
-                  or days at a time, or load them from the command line (below).
-                </p>
-                <p v-else class="small text-muted mb-0">
-                  Uploading them adds {{ formatBytes(g.bytes) }}; the run takes longer.
-                </p>
-              </div>
-
-              <div v-if="skippedTotal" class="drop-summary-block drop-summary-block--warn mb-2">
-                <div class="fw-semibold">
-                  <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
-                  {{ skippedTotal }} {{ skippedTotal === 1 ? "file won't" : "files won't" }} be loaded
-                </div>
-                <ul class="list-unstyled small mb-0 mt-1">
-                  <li v-for="g in skippedGroups" :key="g.key" class="mt-1">
-                    <strong>{{ g.label }}</strong> ({{ g.count }})<span v-if="g.why"> — {{ g.why }}</span>
-                    <details class="mt-1">
-                      <summary class="text-muted">Show files</summary>
-                      <ul class="file-drop-list list-unstyled mb-0 mt-1">
-                        <li v-for="f in g.files.slice(0, FILE_LIST_LIMIT)" :key="f">
-                          <span class="file-entry" :title="f">
-                            <span class="file-entry-name">{{ fileName(f) }}</span>
-                            <span v-if="fileFolder(f)" class="file-entry-folder"><bdi>{{ fileFolder(f) }}</bdi></span>
+                    </span>
+                  </button>
+                  </div>
+                  <div v-if="expandedSensorId === row.id" class="import-workspace">
+                    <div v-show="!peekBelongsToRow(row)" class="import-files">
+                      <ImportFileTable
+                        :rows="fileTableRowsForRow(row)"
+                        :peek-path="peekPath"
+                        :busy="busy"
+                        :show-optional-toggle="isCurrentLoadRow(row) && optionalGroups.length > 0"
+                        :include-optional="includeOptional"
+                        :optional-count="optionalFiles.length"
+                        :optional-bytes="formatBytes(bytesOf(optionalFiles))"
+                        :optional-disabled="optionalTooBig"
+                        :optional-docs-url="isCurrentLoadRow(row) ? vendorHref(optionalGroups[0]?.docs_url) : ''"
+                        :optional-docs-label="optionalGroups[0]?.docs_label || ''"
+                        @peek="openPeek"
+                        @update:include-optional="includeOptional = $event"
+                      />
+                    </div>
+                    <div v-if="peekBelongsToRow(row)" class="import-peek">
+                      <FilePeekPane
+                        :path="peekPath"
+                        :mode="peekMode"
+                        :kind="peekKind"
+                        :columns="peekColumns"
+                        :rows="peekRows"
+                        :text="peekText"
+                        :url="peekUrl"
+                        :meta="peekMeta"
+                        :busy="peekBusy"
+                        :error="peekError"
+                        :peek-lines="PEEK_LINES"
+                        @close="closePeek"
+                        @slice="openPeek(peekPath, $event)"
+                      />
+                    </div>
+                    <div class="import-workspace-actions">
+                      <p v-if="row.kind === 'load' && currentWizard?.id === row.id && importerBlurb" class="small text-muted mb-2">{{ importerBlurb }}</p>
+                      <p v-if="row.extraNote || (currentWizard?.id === row.id && filePrompt?.extra_note)" class="small text-muted mb-2">
+                        {{ row.extraNote || filePrompt.extra_note }}
+                      </p>
+                      <template v-if="row.kind === 'load' && currentWizard?.id === row.id">
+                        <p v-if="optionalGroups.length" class="small text-muted mb-2">
+                          {{ includeOptional ? 'Raw Avro is included in this load.' : 'Raw Avro is not included unless you tick Include in the list.' }}
+                        </p>
+                        <div v-if="skippedTotal" class="small text-muted mb-2">
+                          <p v-for="g in skippedGroups" :key="g.key" class="mb-1">
+                            {{ g.count }} {{ g.label.toLowerCase() }} — {{ g.why }}
+                          </p>
+                        </div>
+                      </template>
+                      <p v-if="vendorDocsForRow(row).length" class="import-group-docs mb-2">
+                        <a
+                          v-for="doc in vendorDocsForRow(row)"
+                          :key="doc.url"
+                          :href="doc.url"
+                          class="import-group-docs-link small"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Opens in a new tab"
+                        >{{ doc.label }}<i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i></a>
+                      </p>
+                      <template v-if="row.kind === 'load' && currentWizard?.id === row.id">
+                        <div class="d-flex flex-wrap gap-2">
+                        <button
+                          v-if="filesToUpload.length"
+                          type="button"
+                          class="btn btn-sm btn-primary"
+                          :disabled="!runSlug || !runDatasetId || busy || fullReimportBlocked || !canManage"
+                          @click="startRun(true)"
+                        >
+                          <span v-if="uploading">{{ uploading }}</span>
+                          <span v-else-if="runInFlight && runUsesFiles">
+                            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                            Running…
                           </span>
-                        </li>
-                        <li v-if="g.files.length > FILE_LIST_LIMIT" class="text-muted">
-                          and {{ g.files.length - FILE_LIST_LIMIT }} more
-                        </li>
-                      </ul>
-                    </details>
-                  </li>
-                </ul>
+                          <span v-else>
+                            Load {{ filesToUpload.length }} {{ filesToUpload.length === 1 ? 'file' : 'files' }}
+                            into {{ fixedDatasetLabel || 'this dataset' }}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-outline-secondary"
+                          :disabled="busy"
+                          :title="busy ? 'This load has to finish on the server.' : 'Clear these files and return to the drop zone.'"
+                          @click="cancelImport"
+                        >
+                          Cancel
+                        </button>
+                        </div>
+                      </template>
+                      <template v-else>
+                        <p class="small text-muted mb-2">
+                          {{ row.note }}
+                          {{ formatBytes(rowBytes(row)) }} on disk; not added to the database.
+                        </p>
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-outline-secondary"
+                          :disabled="busy"
+                          @click="cancelImport"
+                        >
+                          Cancel
+                        </button>
+                      </template>
+                    </div>
+                  </div>
+                </section>
               </div>
-
-              <p class="small mb-0">
+              <p class="small mb-0 mt-2">
                 <button type="button" class="btn btn-link btn-sm p-0 align-baseline" :disabled="busy" @click="fileInputEl?.click()">
                   Add files
                 </button>
@@ -1167,26 +1580,11 @@ defineExpose({ open, close });
                   Add a folder
                 </button>
                 ·
-                <button type="button" class="btn btn-link btn-sm p-0 align-baseline" :disabled="busy" @click="clearPickedFiles">
-                  Start over
+                <button type="button" class="btn btn-link btn-sm p-0 align-baseline" :disabled="busy" @click="cancelImport">
+                  Cancel
                 </button>
               </p>
             </div>
-
-            <!-- Same slot for both paths: link stays under the drop/summary; the select opens here (not at the top). -->
-            <p
-              v-if="filesFirst && !manualPick && showContributionPicker"
-              class="small text-muted mt-2 mb-0 text-center"
-            >
-              <button
-                type="button"
-                class="btn btn-link btn-sm p-0 align-baseline"
-                :disabled="busy"
-                @click="hasDropped ? openImporterPicker() : startManualPick()"
-              >
-                {{ hasDropped ? 'Choose a different importer' : 'Choose the importer yourself' }}
-              </button>
-            </p>
 
             <template v-if="!filesFirst">
               <div
@@ -1203,7 +1601,7 @@ defineExpose({ open, close });
               </div>
               <p v-else-if="skippedNote" class="small text-muted mt-1 mb-0">{{ skippedNote }}</p>
             </template>
-            <p v-if="fileError" class="small text-danger mt-1 mb-0">{{ fileError }}</p>
+            <p v-if="fileError" class="small text-danger mt-1 mb-0" role="status">{{ fileError }}</p>
           </div>
 
           <div v-if="importerSelectBelow" class="mb-3">
@@ -1233,7 +1631,17 @@ defineExpose({ open, close });
 
           <div class="d-flex flex-wrap gap-2">
             <button
-              v-if="activeIsFileImporter && filesToUpload.length"
+              v-if="hasDropped && !showSensorCards"
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              :disabled="busy"
+              :title="busy ? 'This load has to finish on the server.' : 'Clear these files and return to the drop zone.'"
+              @click="cancelImport"
+            >
+              Cancel
+            </button>
+            <button
+              v-if="!showSensorCards && activeIsFileImporter && filesToUpload.length && currentWizard?.canLoad !== false"
               type="button"
               class="btn btn-sm btn-primary"
               :disabled="!runSlug || !runDatasetId || busy || fullReimportBlocked || !canManage"
@@ -1244,10 +1652,14 @@ defineExpose({ open, close });
                 <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
                 Running…
               </span>
-              <span v-else>Load {{ filesToUpload.length }} {{ filesToUpload.length === 1 ? 'file' : 'files' }} into {{ fixedDatasetLabel || 'this dataset' }}</span>
+              <span v-else>
+                Load {{ filesToUpload.length }} {{ filesToUpload.length === 1 ? 'file' : 'files' }}
+                <template v-if="activeContribution"> ({{ shortTitle(activeContribution) }})</template>
+                into {{ fixedDatasetLabel || 'this dataset' }}
+              </span>
             </button>
             <button
-              v-if="!dropBlocked && !filesToUpload.length && !optionalFiles.length && runSlug && (!filesFirst || manualPick)"
+              v-if="!filesFirst && !dropBlocked && !filesToUpload.length && !optionalFiles.length && runSlug"
               type="button"
               class="btn btn-sm"
               :class="activeIsFileImporter && pickedFiles.length ? 'btn-outline-secondary' : 'btn-primary'"
@@ -1275,7 +1687,10 @@ defineExpose({ open, close });
             >{{ run.status }}</span>
 
             <div v-if="run.progress?.inserted != null" class="mt-1 text-muted">
-              {{ run.progress.inserted }} row(s) materialized
+              {{ run.progress.inserted }} row(s) added
+              <template v-if="run.progress.skipped">
+                · {{ run.progress.skipped }} already present, left unchanged
+              </template>
               <span v-if="run.progress.physical_table"> → {{ run.progress.physical_table }}</span>
             </div>
 
@@ -1330,7 +1745,7 @@ defineExpose({ open, close });
             </router-link>
           </details>
         </div>
-        <div class="modal-footer">
+        <div v-if="!embedded" class="modal-footer">
           <button type="button" class="btn btn-secondary btn-sm" @click="close">Close</button>
         </div>
       </div>
@@ -1339,6 +1754,31 @@ defineExpose({ open, close });
 </template>
 
 <style scoped>
+.import-embed {
+  border: 0;
+  background: transparent;
+}
+
+.import-embed-body {
+  padding: 0;
+}
+
+.import-embed .import-workspace {
+  height: max(22rem, calc(100dvh - 11.5rem));
+  max-height: none;
+}
+
+.import-embed :deep(.file-peek) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.modal-xl {
+  /* Bootstrap only widens .modal-xl from the xl breakpoint (~1200px). */
+  --bs-modal-width: min(70rem, calc(100vw - 2rem));
+  max-width: var(--bs-modal-width);
+}
+
 .run-log {
   max-height: 220px;
   overflow-y: auto;
@@ -1350,7 +1790,7 @@ defineExpose({ open, close });
 .file-drop {
   border: 1px dashed var(--bs-border-color);
   border-radius: 0.375rem;
-  padding: 0.9rem 0.75rem;
+  padding: 1.35rem 1rem;
   text-align: center;
   background: var(--bs-tertiary-bg);
 }
@@ -1407,6 +1847,11 @@ defineExpose({ open, close });
   direction: ltr;
 }
 
+.file-entry-hint {
+  color: var(--bs-secondary-color);
+  font-size: 0.8125em;
+}
+
 .drop-summary-block {
   border: 1px solid var(--bs-border-color);
   border-radius: 0.375rem;
@@ -1416,5 +1861,104 @@ defineExpose({ open, close });
 .drop-summary-block--warn {
   border-color: var(--bs-warning-border-subtle);
   background: var(--bs-warning-bg-subtle);
+}
+
+.drop-summary-block--next {
+  border-color: var(--bs-primary-border-subtle, var(--bs-border-color));
+  background: var(--bs-primary-bg-subtle, var(--bs-tertiary-bg));
+}
+
+.import-groups {
+  background: transparent;
+}
+
+.import-group + .import-group {
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.import-group.is-open {
+  background: transparent;
+}
+
+.import-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.85rem;
+}
+
+.import-group-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  flex: 1 1 16rem;
+  margin: 0;
+  padding: 0.7rem 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+}
+
+.import-group-docs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 1rem;
+  margin: 0;
+}
+
+.import-group-docs-link {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.import-group-toggle:hover:not(:disabled) {
+  color: var(--bs-body-color);
+}
+
+.import-group-title {
+  font-weight: 600;
+}
+
+.import-group-meta {
+  font-size: 0.875rem;
+  color: var(--bs-secondary-color);
+}
+
+.import-workspace {
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: minmax(16rem, 1fr) auto;
+  height: min(36rem, 70vh);
+  margin: 0 0 0.35rem;
+  border-top: 1px solid var(--bs-border-color);
+  background: transparent;
+}
+
+.import-files {
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.import-peek {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.import-workspace-actions {
+  grid-column: 1 / -1;
+  padding: 0.65rem 0 0.25rem;
+  border-top: 1px solid var(--bs-border-color);
 }
 </style>
