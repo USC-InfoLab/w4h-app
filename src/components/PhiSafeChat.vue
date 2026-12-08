@@ -19,6 +19,36 @@
       </div>
 
       <div v-else-if="messages.length === 0" class="text-muted">
+        <!-- Shown until closed; WELCOME_VERSION brings it back when these rules change. -->
+        <section v-if="showWelcome" class="phi-welcome" aria-labelledby="phi-welcome-title">
+          <div class="d-flex align-items-center gap-2 mb-2">
+            <img class="phi-welcome-icon" src="/w4h-light.svg" alt="" />
+            <h6 id="phi-welcome-title" class="mb-0 flex-grow-1">Your W4H assistant</h6>
+            <button type="button" class="btn-close btn-sm" aria-label="Close this introduction" @click="closeWelcome"></button>
+          </div>
+          <ul class="phi-welcome-list">
+            <li>
+              <strong>What it sees.</strong> Your question, your role and team, and what is shown as chips
+              below. For files you drop, only headers, column types and sizes. Query results stay on your
+              screen: it gets column names and summary numbers, never rows. Text that looks identifiable is
+              stopped before sending, for you to review.
+            </li>
+            <li>
+              <strong>What it does.</strong> In <strong>Agent</strong> it looks up your catalog and stats and
+              proposes actions you confirm. <strong>Ask</strong> only answers. Importers, SQL and pages it drafts
+              stay private to your team until you submit them.
+            </li>
+            <li>
+              <strong>Who pays.</strong> Your lab's Anthropic key or platform credits. Type <code>/usage</code>
+              to see your quota. <strong>Auto</strong> picks a model for each question; choose one to force it.
+            </li>
+            <li>
+              <strong>Check its work.</strong> It can be wrong: compare numbers with your data before you use
+              them. Do not paste participant data.
+            </li>
+          </ul>
+          <RouterLink :to="{ name: 'docs', params: { slug: 'ai-chat' } }" class="small">How the PHI-safe chat works</RouterLink>
+        </section>
         <p class="mb-2 fst-italic">{{ emptyHint }}</p>
         <div class="phi-suggestions" role="group" aria-label="Suggested questions">
           <button
@@ -49,6 +79,9 @@
               class="phi-bubble phi-bubble--assistant rounded px-3 py-2"
               v-html="renderChatMarkdown(replies[i].text)"
             ></div>
+          </div>
+          <div v-if="turnModels[turnKey(i)]" class="phi-answered-by">
+            Auto · {{ modelName(turnModels[turnKey(i)]) }}
           </div>
           <ChatAgentTurn
             v-if="turnExtras[turnKey(i)]"
@@ -155,6 +188,7 @@
             </span>
           </button>
         </div>
+        <div class="phi-composer-row">
         <textarea
           ref="inputEl"
           v-model="input"
@@ -166,6 +200,21 @@
           @keydown="onInputKeydown"
           @paste="onPaste"
         ></textarea>
+          <!-- Dictation: pinned to the composer's top-right corner. -->
+          <button
+            type="button"
+            class="phi-add-btn phi-mic-btn"
+            :class="{ 'phi-mic-on': listening }"
+            :disabled="!available || loading || preparing"
+            :title="micTitle"
+            :aria-label="micTitle"
+            :aria-pressed="listening"
+            @click="toggleDictation"
+          >
+            <span v-if="preparing" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <i v-else :class="listening ? 'bi bi-mic-fill' : 'bi bi-mic'" aria-hidden="true"></i>
+          </button>
+        </div>
         <div ref="pickBarEl" class="d-flex align-items-center gap-1">
           <div ref="addMenuWrap" class="phi-add" @keydown.esc.stop="addMenuOpen = false">
             <button
@@ -207,7 +256,7 @@
               {{ selectedKind === 'ask' ? 'Ask' : 'Agent' }}
               <i class="bi bi-chevron-down" aria-hidden="true"></i>
             </button>
-            <div v-if="pickOpen === 'kind'" class="phi-add-menu phi-pick-menu shadow-sm" @mousedown.stop>
+            <div v-if="pickOpen === 'kind'" ref="pickMenuEl" class="phi-add-menu phi-pick-menu shadow-sm" :style="pickMenuStyle" @mousedown.stop>
               <button type="button" class="phi-add-item" :class="{ 'is-on': selectedKind !== 'ask' }" @click="chooseKind('agent')">
                 <span><strong>Agent</strong><span class="phi-pick-hint">Look up data and propose actions</span></span>
               </button>
@@ -228,7 +277,7 @@
               {{ currentModelLabel }}
               <i class="bi bi-chevron-down" aria-hidden="true"></i>
             </button>
-            <div v-if="pickOpen === 'model'" class="phi-add-menu phi-pick-menu shadow-sm" @mousedown.stop>
+            <div v-if="pickOpen === 'model'" ref="pickMenuEl" class="phi-add-menu phi-pick-menu shadow-sm" :style="pickMenuStyle" @mousedown.stop>
               <button
                 v-for="m in modelOptions"
                 :key="m.id"
@@ -236,7 +285,10 @@
                 class="phi-add-item"
                 :class="{ 'is-on': selectedModel === m.id }"
                 @click="chooseModel(m.id)"
-              >{{ shortModelName(m) }}</button>
+              >
+                <span v-if="m.hint || m.description"><strong>{{ shortModelName(m) }}</strong><span class="phi-pick-hint">{{ m.hint || m.description }}</span></span>
+                <template v-else>{{ shortModelName(m) }}</template>
+              </button>
             </div>
           </div>
           <div v-if="effortOptions.length" class="phi-pick" @keydown.esc.stop="pickOpen = ''">
@@ -250,7 +302,7 @@
               {{ currentEffortLabel }}
               <i class="bi bi-chevron-down" aria-hidden="true"></i>
             </button>
-            <div v-if="pickOpen === 'effort'" class="phi-add-menu phi-pick-menu phi-pick-menu--end shadow-sm" @mousedown.stop>
+            <div v-if="pickOpen === 'effort'" ref="pickMenuEl" class="phi-add-menu phi-pick-menu shadow-sm" :style="pickMenuStyle" @mousedown.stop>
               <button type="button" class="phi-add-item" :class="{ 'is-on': !selectedEffort }" @click="chooseEffort('')">Default</button>
               <button
                 v-for="e in effortOptions"
@@ -262,19 +314,6 @@
               >{{ e.name }}</button>
             </div>
           </div>
-          <button
-            type="button"
-            class="phi-add-btn me-1"
-            :class="{ 'phi-mic-on': listening }"
-            :disabled="!available || loading || preparing"
-            :title="micTitle"
-            :aria-label="micTitle"
-            :aria-pressed="listening"
-            @click="toggleDictation"
-          >
-            <span v-if="preparing" class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-            <i v-else :class="listening ? 'bi bi-mic-fill' : 'bi bi-mic'" aria-hidden="true"></i>
-          </button>
           <button
             v-if="loading"
             type="button"
@@ -387,7 +426,21 @@ const streamThinking = ref('');
 // never stored in the conversation or sent back to the model.
 const liveSteps = ref([]);
 const liveArtifacts = ref([]);
+const WELCOME_VERSION = 1;
+const welcomeKey = computed(() => `w4h-chat-welcome:v${WELCOME_VERSION}:${user.value?.id || ''}`);
+const welcomeClosed = ref(false);
+const showWelcome = computed(() => !welcomeClosed.value && localStorage.getItem(welcomeKey.value) !== '1');
+function closeWelcome() {
+  localStorage.setItem(welcomeKey.value, '1');
+  welcomeClosed.value = true;
+}
 const turnExtras = ref({});
+// Auto answers: which model replied, shown under the answer (this session only).
+const turnModels = ref({});
+function modelName(id) {
+  const m = modelOptions.value.find((row) => row.id === id);
+  return m ? shortModelName(m) : String(id || '').replace(/^claude-/, '');
+}
 function turnKey(i) {
   return `${activeConversation.value?.id || ''}:${i}`;
 }
@@ -431,13 +484,8 @@ const inputEl = ref(null);
 
 const isAdminUI = computed(() => canAccessAdminUi(user.value?.role, user.value?.caps));
 const labKeySettingsTo = computed(() => {
-  const p = activeProject.value;
-  if (!p) return { name: 'home' };
-  return {
-    name: 'adminProjectsEdit',
-    params: { id: p.slug || p.id },
-    query: { tab: 'settings' },
-  };
+  // The Anthropic key and quota are set for the whole lab.
+  return { name: 'labSettings' };
 });
 const messages = computed(() => activeMessages.value);
 // Suggestion blocks become buttons, so replies are split before rendering.
@@ -473,9 +521,44 @@ const currentEffortLabel = computed(() => {
   return e?.name || 'Default';
 });
 
-function togglePick(id) {
+// Menus open above their button and are placed to stay inside the chat panel (never clipped).
+const pickMenuEl = ref(null);
+const pickMenuStyle = ref({});
+async function togglePick(id) {
   addMenuOpen.value = false;
   pickOpen.value = pickOpen.value === id ? '' : id;
+  pickMenuStyle.value = { visibility: 'hidden' };
+  if (!pickOpen.value) return;
+  await nextTick();
+  placePickMenu();
+}
+function placePickMenu() {
+  const menu = Array.isArray(pickMenuEl.value) ? pickMenuEl.value[0] : pickMenuEl.value;
+  const anchor = menu?.parentElement;
+  const panel = menu?.closest('.phi-chat');
+  if (!menu || !anchor || !panel) {
+    pickMenuStyle.value = {};
+    return;
+  }
+  const bounds = panel.getBoundingClientRect();
+  const a = anchor.getBoundingClientRect();
+  const gap = 6;
+  const width = Math.min(menu.offsetWidth, bounds.width - 2 * gap);
+  // Start under the button's left edge, then slide left just enough to stay inside the panel.
+  let left = 0;
+  const overflowRight = a.left + width - (bounds.right - gap);
+  if (overflowRight > 0) left -= overflowRight;
+  const overflowLeft = bounds.left + gap - (a.left + left);
+  if (overflowLeft > 0) left += overflowLeft;
+  // Above the button; scroll if taller than the room up to the panel's top.
+  const maxHeight = Math.max(120, a.top - bounds.top - gap * 2);
+  pickMenuStyle.value = {
+    left: `${left}px`,
+    right: 'auto',
+    maxWidth: `${bounds.width - 2 * gap}px`,
+    maxHeight: `${maxHeight}px`,
+    overflowY: 'auto',
+  };
 }
 
 const slashHits = computed(() => {
@@ -1018,7 +1101,11 @@ async function send(preset, { confirmed = false, reviewedFiles = null } = {}) {
     const done = await postChat(payload);
     // Closed or switched tabs while waiting: store the answer without pulling the user back.
     if (done.conversation) chatStore.applyConversation(done.conversation, { activate: mounted });
-    keepAgentTurn(conv.id, done.conversation?.messages?.length ?? conv.messages.length + 1);
+    const answerCount = done.conversation?.messages?.length ?? conv.messages.length + 1;
+    keepAgentTurn(conv.id, answerCount);
+    if (done.auto && done.model) {
+      turnModels.value = { ...turnModels.value, [`${conv.id}:${answerCount - 1}`]: done.model };
+    }
     if (mounted) await refreshStatus();
   } catch (err) {
     const partial = stoppedByUser ? streamVisible.value : '';
@@ -1094,6 +1181,33 @@ onBeforeUnmount(() => {
 .phi-bubble--user {
   background: var(--bs-primary);
   color: var(--bs-white);
+}
+.phi-welcome {
+  margin: 0 0 0.9rem;
+  padding: 0.75rem 0.85rem 0.65rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.75rem;
+  background: var(--bs-secondary-bg);
+  color: var(--bs-body-color);
+}
+/* The W4H app icon: its own red tile and yellow mark keep contrast in light and dark themes. */
+.phi-welcome-icon {
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: 0 0 auto;
+  border-radius: 0.4rem;
+}
+.phi-welcome-list {
+  padding-left: 1.1rem;
+  margin: 0 0 0.5rem;
+}
+.phi-welcome-list li {
+  margin-bottom: 0.4rem;
+}
+.phi-answered-by {
+  margin: 0.2rem 0 0 0.25rem;
+  font-size: 0.7rem;
+  color: var(--bs-secondary-color);
 }
 .phi-thinking {
   white-space: pre-wrap;
@@ -1272,6 +1386,18 @@ onBeforeUnmount(() => {
   border-radius: 0.5rem;
   background: var(--bs-body-bg);
 }
+/* The mic is pinned to the composer's top-right corner; text and chips keep clear of it. */
+.phi-composer-row,
+.phi-chat-composer > .phi-chips {
+  padding-right: 2rem;
+}
+
+.phi-mic-btn {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.4rem;
+}
+
 .phi-chat-composer-input {
   width: 100%;
   border: none;
@@ -1326,6 +1452,7 @@ onBeforeUnmount(() => {
 }
 .phi-pick-hint {
   display: block;
+  white-space: normal;
   font-size: 0.7rem;
   font-weight: 400;
   color: var(--bs-secondary-color);

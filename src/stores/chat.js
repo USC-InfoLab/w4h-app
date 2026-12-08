@@ -7,6 +7,8 @@ const WIDTH_KEY = 'w4h-chat-width';
 const OPEN_KEY = 'w4h-chat-open';
 const FULL_KEY = 'w4h-chat-fullscreen';
 const MODEL_KEY = 'w4h-chat-model';
+export const AUTO_MODEL = 'auto';
+const AUTO_INTRO_KEY = 'w4h-chat-model-auto-intro';
 const EFFORT_KEY = 'w4h-chat-effort';
 const KIND_KEY = 'w4h-chat-kind';
 const PANEL_MIN = 320;
@@ -65,15 +67,21 @@ export const useChatStore = defineStore('chat', () => {
   const hydrating = ref(false);
   const status = ref(null);
   const pageContext = ref(null);
+  // Auto arrived after people had picked a model: start everyone on Auto once; a later pick sticks.
+  if (localStorage.getItem(AUTO_INTRO_KEY) !== '1') {
+    localStorage.setItem(MODEL_KEY, AUTO_MODEL);
+    localStorage.setItem(AUTO_INTRO_KEY, '1');
+  }
   const selectedModel = ref(String(localStorage.getItem(MODEL_KEY) || '').trim());
   const selectedEffort = ref(String(localStorage.getItem(EFFORT_KEY) || '').trim());
   const selectedKind = ref(localStorage.getItem(KIND_KEY) === 'ask' ? 'ask' : 'agent');
 
+  // "Auto" lets the API pick a model per question (w4h-api lib/ai/auto-model.js); it is the default.
   const modelOptions = computed(() => {
-    const rows = Array.isArray(status.value?.models) ? status.value.models : [];
+    let rows = Array.isArray(status.value?.models) ? status.value.models : [];
     const id = status.value?.model;
-    if (id && !rows.some((m) => m.id === id)) return [{ id, name: id }, ...rows];
-    return rows;
+    if (id && !rows.some((m) => m.id === id)) rows = [{ id, name: id }, ...rows];
+    return rows.length ? [{ id: AUTO_MODEL, name: 'Auto', hint: 'Picks a model for each question' }, ...rows] : rows;
   });
 
   const effortOptions = computed(() => (
@@ -103,7 +111,7 @@ export const useChatStore = defineStore('chat', () => {
     const options = modelOptions.value;
     if (!options.length) return;
     if (selectedModel.value && options.some((m) => m.id === selectedModel.value)) return;
-    setModel(status.value?.model || options[0].id);
+    setModel(AUTO_MODEL);
   }
 
   function syncSelectedEffort() {

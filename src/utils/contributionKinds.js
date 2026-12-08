@@ -42,7 +42,7 @@ export function contributionKinds(row) {
 }
 
 /**
- * Importers load files into a dataset (Project datasets tab → Select importer… / Re-run import…). The catalog has no
+ * Importers load files into a dataset (dataset page → Data → Import files… / Re-run import). The catalog has no
  * purpose field, so: an `-importer` or `w4h-load-*` slug, or a runnable package that is not a SQL job.
  */
 export function isImporterContribution(row) {

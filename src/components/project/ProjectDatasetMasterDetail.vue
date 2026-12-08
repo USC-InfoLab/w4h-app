@@ -1,84 +1,20 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import SignalProvenanceList from '@/components/project/SignalProvenanceList.vue';
-import DatasetClearDataModal from '@/components/dataset/DatasetClearDataModal.vue';
-import { api, authHeaders } from '@/utils/api';
-import { isImporterContribution } from '@/utils/contributionKinds';
-import RunContributionDialog from '@/components/project/RunContributionDialog.vue';
 
+/**
+ * Project → Datasets: read-only view of the linked datasets (coverage, signals, provenance).
+ * Changing a dataset (import, re-import, Start over, rename) happens on its dataset page;
+ * linking and unlinking happen in Manage project → Linked datasets.
+ */
 const props = defineProps({
   datasets: { type: Array, default: () => [] },
   canManage: { type: Boolean, default: false },
-  addableDatasets: { type: Array, default: () => [] },
-  datasetToAdd: { type: String, default: '' },
-  newDatasetName: { type: String, default: '' },
-  savingDatasets: { type: Boolean, default: false },
-  hasTeam: { type: Boolean, default: true },
   projectId: { type: String, default: '' },
 });
 
-const emit = defineEmits([
-  'replace-linked-datasets',
-  'update:datasetToAdd',
-  'update:newDatasetName',
-  'dataset-pick',
-  'create-dataset',
-  'dataset-run-complete',
-]);
-
-const ADD_ID = '__add__';
-
 const selectedId = ref('');
-const pendingSelectId = ref('');
 const keptTrayIds = ref(new Set());
-
-function onCreateNameInput(event) {
-  emit('update:newDatasetName', event.target.value);
-}
-
-function onCreateSelect(event) {
-  const value = event.target.value;
-  emit('update:datasetToAdd', value);
-  if (value && value !== '__new__') {
-    linkCatalogDataset(value);
-  }
-}
-
-const runnableContributions = ref([]);
-
-onMounted(async () => {
-  try {
-    const res = await api.get('/contributions', authHeaders());
-    // Select importer… is for file importers only (drop your export). Sample-data
-    // packages stay in Contributions / git for broader sharing — not this dialog.
-    runnableContributions.value = (res.data || []).filter(
-      (c) => c.runnable && isImporterContribution(c) && c.file_input
-    );
-  } catch {
-    runnableContributions.value = [];
-  }
-});
-
-const importPanelOpen = ref(false);
-
-function openRunDialog() {
-  if (!selected.value || selected.value.read_only) return;
-  importPanelOpen.value = !importPanelOpen.value;
-}
-
-function onRunComplete({ datasetId }) {
-  if (datasetId) selectedId.value = datasetId;
-  emit('dataset-run-complete');
-}
-
-function onLinkExisting({ linkId, unlinkId, selectId }) {
-  emit('replace-linked-datasets', {
-    linkId: linkId || null,
-    unlinkId: unlinkId || null,
-    archiveUnlinkIfEmpty: true,
-  });
-  if (selectId) selectedId.value = selectId;
-}
 
 function summaryOf(row) {
   const raw = row?.summary;
@@ -167,75 +103,12 @@ const orderedDatasets = computed(() => {
   return rows;
 });
 
-const catalogRows = computed(() => {
-  const rows = [...(props.addableDatasets || [])].map(mapDatasetRow);
-  rows.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
-  return rows;
-});
-
-const selected = computed(() => {
-  const id = selectedId.value;
-  return orderedDatasets.value.find((d) => d.id === id) || null;
-});
-
-const localRunTargets = computed(
-  () => orderedDatasets.value.filter((d) => !d.read_only)
-);
-
-const catalogRunTargets = computed(() =>
-  catalogRows.value
-    .filter((d) => !d.read_only)
-    .map((d) => ({
-      id: d.id,
-      name: d.name,
-      description: d.description,
-      table_count: d.table_count,
-      read_only: d.read_only,
-      last_importer_slug: d.last_importer_slug,
-    }))
-);
-
-const importActionLabel = computed(() => {
-  if (importPanelOpen.value) return 'Hide import';
-  return 'Re-run import';
-});
-
-function canRunImportOnRow(row) {
-  return Boolean(
-    props.canManage &&
-    runnableContributions.value.length &&
-    row &&
-    !row.read_only &&
-    localRunTargets.value.some((d) => d.id === row.id)
-  );
-}
-
-function canClearRow(row) {
-  return Boolean(props.canManage && row && !row.read_only && !isRowEmpty(row));
-}
-
-const clearModal = ref(null);
-const clearTarget = ref(null);
-
-function openClearModal(row) {
-  if (!canClearRow(row)) return;
-  clearTarget.value = row;
-  clearModal.value?.open();
-}
-
-function onCleared() {
-  clearTarget.value = null;
-  emit('dataset-run-complete');
-}
-
 function isRowEmpty(row) {
   return Boolean(row && Number(row.table_count) === 0);
 }
 
-function showImportOnRow(row) {
-  if (!canRunImportOnRow(row)) return false;
-  if (isRowEmpty(row)) return true;
-  return selectedId.value === row.id && importPanelOpen.value;
+function manageLink(row) {
+  return { name: 'adminDatasetsEdit', params: { id: row.id }, hash: '#data' };
 }
 
 function rowCohorts(row) {
@@ -247,13 +120,6 @@ function rowCoverage(row) {
   const list = row?.summary?.coverage;
   return Array.isArray(list) && list.length ? list : [];
 }
-
-watch(
-  () => selected.value?.id,
-  () => {
-    importPanelOpen.value = false;
-  },
-);
 
 function datasetSourceCaption(row) {
   if (!row) return '';
@@ -301,7 +167,7 @@ function toggleOpen(id) {
     return;
   }
   selectedId.value = id;
-  if (id && id !== ADD_ID) {
+  if (id) {
     const next = new Set(keptTrayIds.value);
     next.add(id);
     keptTrayIds.value = next;
@@ -312,66 +178,32 @@ function trayKept(id) {
   return selectedId.value === id || keptTrayIds.value.has(id);
 }
 
-function linkCatalogDataset(id) {
-  const nextId = String(id || '');
-  if (!nextId || nextId === '__new__') return;
-  pendingSelectId.value = nextId;
-  emit('dataset-pick', nextId);
-  emit('update:datasetToAdd', '');
-}
-
-let knownIds = new Set();
-
-function selectDefault() {
-  const rows = orderedDatasets.value;
-  const nextIds = new Set(rows.map((r) => r.id));
-
-  if (pendingSelectId.value) {
-    const pending = pendingSelectId.value;
-    if (rows.some((r) => r.id === pending)) {
-      selectedId.value = pending;
-      pendingSelectId.value = '';
-      knownIds = nextIds;
-      return;
-    }
-  }
-
-  if (selectedId.value === ADD_ID) {
-    const addedId = rows.find((r) => !knownIds.has(r.id))?.id;
-    knownIds = nextIds;
-    if (addedId) selectedId.value = addedId;
-    return;
-  }
-
-  knownIds = nextIds;
-  if (!rows.length) {
-    selectedId.value = props.canManage ? ADD_ID : '';
-    return;
-  }
-  if (selectedId.value && rows.some((r) => r.id === selectedId.value)) {
-    return;
-  }
-  selectedId.value = rows[0].id;
-}
-
 watch(
   () => props.datasets,
-  () => selectDefault(),
+  () => {
+    const rows = orderedDatasets.value;
+    if (selectedId.value && rows.some((r) => r.id === selectedId.value)) return;
+    selectedId.value = rows[0]?.id || '';
+  },
   { immediate: true, deep: true }
 );
 </script>
 
 <template>
-  <div v-if="orderedDatasets.length === 0 && !canManage" class="card p-3">
+  <div v-if="orderedDatasets.length === 0" class="card p-3">
     <h5 class="card-title mb-2">Project datasets</h5>
-    <p class="text-muted mb-0">None yet. A project Admin adds them.</p>
+    <p v-if="canManage && projectId" class="text-muted mb-0">
+      None linked yet. Link or create one in
+      <router-link :to="{ name: 'adminProjectManage', params: { id: projectId } }">Manage project</router-link>.
+    </p>
+    <p v-else class="text-muted mb-0">None yet. A project Admin adds them.</p>
   </div>
 
   <div v-else class="card overflow-hidden">
     <div class="p-3 border-bottom">
       <h5 class="mb-1">Project datasets</h5>
       <p class="small text-muted mb-0">
-        Open a dataset to import files or review coverage.
+        Open a dataset to review its coverage and where its tables came from.
       </p>
     </div>
 
@@ -423,23 +255,6 @@ watch(
           :id="`dataset-tray-${row.id}`"
           class="dataset-accordion__tray"
         >
-          <RunContributionDialog
-            v-if="showImportOnRow(row) && isRowEmpty(row)"
-            embedded
-            variant="import"
-            :dataset-id="row.id"
-            :table-count="Number(row.table_count || 0)"
-            :contributions="runnableContributions"
-            :local-run-targets="localRunTargets"
-            :catalog-run-targets="catalogRunTargets"
-            :can-manage="canManage"
-            :project-id="projectId"
-            @run-complete="onRunComplete"
-            @dataset-pick="emit('dataset-pick', $event)"
-            @link-existing="onLinkExisting"
-            @dismiss="importPanelOpen = false"
-          />
-
           <div
             v-if="
               datasetSourceCaption(row) ||
@@ -471,30 +286,19 @@ watch(
             />
           </div>
           <div
-            v-if="row.summary_updated_at || (canRunImportOnRow(row) && !isRowEmpty(row)) || canClearRow(row)"
+            v-if="row.summary_updated_at || (canManage && !row.read_only)"
             class="d-flex flex-wrap align-items-center gap-2 mb-2"
           >
             <small v-if="row.summary_updated_at" class="text-muted me-auto">
               {{ relativeFreshness(row.summary_updated_at) }}
             </small>
-            <button
-              v-if="canRunImportOnRow(row) && !isRowEmpty(row)"
-              type="button"
-              class="btn btn-sm"
-              :class="importPanelOpen && selectedId === row.id ? 'btn-outline-secondary' : 'btn-primary'"
-              @click="openRunDialog"
+            <router-link
+              v-if="canManage && !row.read_only"
+              class="btn btn-sm btn-link text-decoration-none ms-auto"
+              :to="manageLink(row)"
             >
-              <i class="bi bi-play-fill" aria-hidden="true"></i>
-              {{ importActionLabel }}
-            </button>
-            <button
-              v-if="canClearRow(row)"
-              type="button"
-              class="btn btn-sm btn-link text-danger text-decoration-none"
-              @click="openClearModal(row)"
-            >
-              Start over
-            </button>
+              Manage dataset <i class="bi bi-arrow-right" aria-hidden="true"></i>
+            </router-link>
           </div>
 
           <div v-if="rowCohorts(row).length" class="mb-3">
@@ -529,9 +333,12 @@ watch(
           <p v-if="row.read_only" class="small mb-3">
             Super admin seeded this sample. It is read-only — do not re-ingest.
           </p>
-          <p v-else-if="isRowEmpty(row) && !canRunImportOnRow(row)" class="small text-muted mb-3">
-            Not loaded yet. Adapt a notebook or deploy a CLI from a Contributions example.
-            Tables appear here after that.
+          <p v-else-if="isRowEmpty(row) && canManage" class="small text-muted mb-3">
+            Not loaded yet.
+            <router-link :to="manageLink(row)">Import files on the dataset page</router-link>.
+          </p>
+          <p v-else-if="isRowEmpty(row)" class="small text-muted mb-3">
+            Not loaded yet. An Admin imports the files.
           </p>
           <p v-else-if="Number(row.table_count) > 0 && row.physical_table_count === 0" class="small text-muted mb-3">
             Catalog exists but no tables are in the database yet.
@@ -539,119 +346,10 @@ watch(
           <p v-else-if="Number(row.table_count) > 0 && Number(row.summary?.observations) === 0" class="small text-muted mb-3">
             The registered tables exist and currently report 0 observations.
           </p>
-          <p v-if="canManage && projectId" class="small text-muted mt-4 mb-0">
-            Unlink this dataset in
-            <router-link
-              :to="{ name: 'adminProjectsEdit', params: { id: projectId }, query: { tab: 'settings' } }"
-            >project Settings</router-link>.
-          </p>
-          <RunContributionDialog
-            v-if="showImportOnRow(row) && !isRowEmpty(row)"
-            embedded
-            variant="import"
-            :dataset-id="row.id"
-            :table-count="Number(row.table_count || 0)"
-            :contributions="runnableContributions"
-            :local-run-targets="localRunTargets"
-            :catalog-run-targets="catalogRunTargets"
-            :can-manage="canManage"
-            :project-id="projectId"
-            @run-complete="onRunComplete"
-            @dataset-pick="emit('dataset-pick', $event)"
-            @link-existing="onLinkExisting"
-            @dismiss="importPanelOpen = false"
-          />
-        </div>
-      </div>
-
-      <div
-        v-if="canManage"
-        class="dataset-accordion__item"
-        :class="{ 'dataset-accordion__item--open': selectedId === ADD_ID }"
-      >
-        <button
-          type="button"
-          class="dataset-accordion__heading"
-          :aria-expanded="selectedId === ADD_ID ? 'true' : 'false'"
-          aria-controls="dataset-tray-add"
-          @click="toggleOpen(ADD_ID)"
-        >
-          <i class="bi bi-plus-lg text-primary flex-shrink-0" aria-hidden="true"></i>
-          <div class="min-w-0 flex-grow-1 text-start">
-            <span class="fw-semibold">Add a dataset</span>
-            <div class="small text-muted">Link one you can use, or create an empty row for this project.</div>
-          </div>
-          <i
-            class="bi flex-shrink-0 dataset-accordion__chevron"
-            :class="selectedId === ADD_ID ? 'bi-chevron-up' : 'bi-chevron-down'"
-            aria-hidden="true"
-          ></i>
-        </button>
-        <div v-if="selectedId === ADD_ID" id="dataset-tray-add" class="dataset-accordion__tray">
-          <div v-if="!hasTeam" class="alert alert-warning small mb-0">
-            Set an owning team before assigning datasets.
-          </div>
-          <template v-else>
-            <p class="small text-muted mb-3">
-              Link a dataset your team owns or that was shared with you. Discoverable datasets from
-              other teams are on the Datasets catalog — they are not linkable until shared.
-            </p>
-            <div class="row g-2 align-items-end">
-              <div class="col">
-                <label class="form-label small mb-0">Dataset</label>
-                <select
-                  class="form-select form-select-sm"
-                  :value="datasetToAdd"
-                  :disabled="savingDatasets"
-                  @change="onCreateSelect"
-                >
-                  <option value="">Choose a dataset…</option>
-                  <option v-for="d in catalogRows" :key="d.id" :value="d.id">
-                    {{ d.name }}{{ d.loaded ? ' · loaded' : ' · empty' }}{{ d.read_only ? ' (read-only sample)' : '' }}
-                  </option>
-                  <option value="__new__">Create a new dataset…</option>
-                </select>
-                <div v-if="!catalogRows.length" class="small text-muted mt-1">
-                  Every dataset you can link is already in this project.
-                </div>
-              </div>
-            </div>
-            <div v-if="datasetToAdd === '__new__'" class="row g-2 align-items-end mt-2">
-              <div class="col">
-                <input
-                  class="form-control form-control-sm"
-                  placeholder="Dataset name"
-                  :value="newDatasetName"
-                  :disabled="savingDatasets"
-                  @input="onCreateNameInput"
-                  @keyup.enter="emit('create-dataset')"
-                />
-              </div>
-              <div class="col-auto">
-                <button
-                  type="button"
-                  class="btn btn-sm btn-primary"
-                  :disabled="savingDatasets || !newDatasetName"
-                  @click="emit('create-dataset')"
-                >
-                  Create
-                </button>
-              </div>
-            </div>
-          </template>
         </div>
       </div>
     </div>
   </div>
-
-  <DatasetClearDataModal
-    ref="clearModal"
-    :dataset-id="clearTarget?.id || ''"
-    :dataset-name="clearTarget?.name || ''"
-    :table-count="Number(clearTarget?.table_count || 0)"
-    :exclude-project-id="projectId"
-    @cleared="onCleared"
-  />
 </template>
 
 <style scoped>

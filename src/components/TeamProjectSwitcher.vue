@@ -68,6 +68,24 @@
             <i v-if="isCurrent(project)" class="bi bi-check2 team-context-check" aria-hidden="true"></i>
           </button>
         </li>
+        <template v-if="labs.length > 1">
+          <li><hr class="dropdown-divider" /></li>
+          <li><h6 class="dropdown-header">Switch lab</h6></li>
+          <li v-for="lab in sortedLabs" :key="'lab-' + lab.id">
+            <button
+              type="button"
+              class="dropdown-item team-context-item"
+              :class="{ 'is-current': lab.id === activeLab?.id }"
+              @click.prevent="onSelectLab(lab)"
+            >
+              <span class="team-context-item-body">
+                <span class="team-context-item-name">{{ lab.name }}</span>
+                <span class="team-context-item-meta">{{ lab.isAdmin ? 'Admin' : 'Member' }}</span>
+              </span>
+              <i v-if="lab.id === activeLab?.id" class="bi bi-check2 team-context-check" aria-hidden="true"></i>
+            </button>
+          </li>
+        </template>
       </template>
     </ul>
   </div>
@@ -108,7 +126,21 @@ const {
   clearActiveProject,
   activeLab,
   labLogoUrl,
+  labs,
+  switchLab,
 } = useTeamContext();
+
+const sortedLabs = computed(() =>
+  [...labs.value].sort((a, b) => String(a.name).localeCompare(String(b.name)))
+);
+
+/** Another lab: its home, with that lab's projects in this menu. */
+function onSelectLab(lab) {
+  if (lab.id !== activeLab.value?.id) switchLab(lab.id);
+  clearLastProjectNav();
+  if (route.name !== 'home') router.push({ name: 'home' });
+  hideMenu();
+}
 
 const { clearLastProjectNav } = useProjectNav();
 
@@ -134,8 +166,10 @@ const activeProjectIsArchived = computed(() => activeProject.value?.status === '
  * No project selected — Admin shell (lab home, create project, …).
  * Creating a project is part of that shell, not a fake switcher destination.
  */
+// Admins on any admin-shell page (Datasets, People, …) are in Admin home, even when a project
+// is still remembered from earlier (e.g. after the browser Back button left a project).
 const onAdminHome = computed(
-  () => canAddProject.value && !activeProjectId.value && !listingArchived.value
+  () => canAddProject.value && !listingArchived.value && (detachedContext.value || !activeProjectId.value)
 );
 const labWordmark = computed(() => String(activeLab.value?.wordmark || '').trim());
 const showLabLogo = computed(() => !!labLogoUrl.value);

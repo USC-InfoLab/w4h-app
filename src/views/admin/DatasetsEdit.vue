@@ -1,21 +1,38 @@
 <template>
   <main class="container-fluid" v-if="loaded">
-    <nav v-if="!embedded" aria-label="breadcrumb" class="mb-3">
-      <ol class="breadcrumb">
-        <li class="breadcrumb-item">
-          <router-link to="/admin/datasets">Datasets</router-link>
-        </li>
-        <li class="breadcrumb-item active" aria-current="page">Edit Dataset</li>
-      </ol>
-    </nav>
+    <router-link v-if="!embedded" class="d-inline-block small mb-3" :to="{ name: 'adminDatasets' }">
+      <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Datasets
+    </router-link>
 
+    <!-- What the dataset is and who can use it first, then its data (full width: files and tables need it). -->
     <div class="row g-3">
-      <div class="col-12 col-lg-7">
+      <div class="col-12 col-lg-6">
         <div class="card p-3">
           <h5 class="card-title mb-3">Dataset</h5>
           <p v-if="form.status === 'archived'" class="alert alert-secondary py-2 small mb-3">
-            This catalog row is <strong>archived</strong>. It is hidden from projects and link lists.
-            Tables and metadata are kept. Restore it to link or ingest again.
+            This dataset is <strong>archived</strong>. Its tables are kept. Restore it to use it again, or delete it under <a href="#remove">Archive or delete</a>.
+          </p>
+          <div
+            v-if="linkedProjects.length"
+            class="alert alert-info d-flex flex-wrap align-items-center gap-2 py-2 small mb-3"
+            role="status"
+          >
+            <i class="bi bi-folder2-open" aria-hidden="true"></i>
+            <span>
+              In use by <strong>{{ linkedProjects.length }} {{ linkedProjects.length === 1 ? 'project' : 'projects' }}</strong>:
+            </span>
+            <template v-for="(p, i) in linkedProjects" :key="p.id || p.name">
+              <span v-if="i" aria-hidden="true">·</span>
+              <router-link v-if="p.id" :to="projectListTo(p)">{{ p.name }}</router-link>
+              <span v-else>{{ p.name }}</span>
+              <span v-if="p.archived" class="badge text-bg-secondary">Archived</span>
+            </template>
+          </div>
+          <p v-else class="small mb-3">
+            <i class="bi bi-folder me-1" aria-hidden="true"></i>
+            <strong>Not linked to any project.</strong>{{ ' ' }}
+            <template v-if="form.status === 'archived'">Archiving unlinked it; restoring does not re-link it.</template>
+            <template v-else>Link it from <strong>Manage project → Linked datasets</strong>.</template>
           </p>
           <p class="small text-muted mb-3">
             A dataset is a catalog of related tables (subjects, wearables, demographics, …), not a single table.
@@ -62,8 +79,10 @@
             </button>
           </div>
         </div>
+      </div>
 
-        <div class="card p-3 mt-3">
+      <div class="col-12 col-lg-6">
+        <div class="card p-3">
           <h5 class="card-title mb-3">Details</h5>
 
           <div class="mb-3">
@@ -88,21 +107,14 @@
           </div>
 
           <div class="mb-0">
-            <div class="form-label mb-0">Linked projects</div>
-            <div v-if="!linkedProjects.length" class="small text-muted mt-1">
-              None yet.
+            <div class="form-label mb-0">Projects</div>
+            <div class="small mt-1">
+              {{ linkedProjects.length
+                ? `${linkedProjects.length} linked (listed under Dataset)`
+                : 'None linked' }}
             </div>
-            <ul v-else class="list-unstyled mb-0 small mt-1">
-              <li v-for="p in linkedProjects" :key="p.id || p.name">
-                <router-link v-if="p.id" :to="{ name: 'adminProjectsEdit', params: { id: p.id } }">
-                  {{ p.name }}
-                </router-link>
-                <span v-else>{{ p.name }}</span>
-              </li>
-            </ul>
             <div class="form-text">
-              Link from the Project datasets tab. Unlink from that project’s
-              <strong>Project settings</strong>.
+              Link or unlink it in each project’s <strong>Manage project → Linked datasets</strong>.
             </div>
           </div>
         </div>
@@ -122,32 +134,32 @@
           </p>
 
           <template v-if="canShare">
-            <div class="row g-2 align-items-end mb-3">
-              <div class="col-12 col-md-7">
-                <label class="form-label">Share with team</label>
-                <select v-model="shareForm.target_team_id" class="form-select">
+            <div class="row g-2 align-items-end">
+              <div class="col-12 col-sm">
+                <label class="form-label small mb-1" for="share-team">Team</label>
+                <select id="share-team" v-model="shareForm.target_team_id" class="form-select">
                   <option value="">Select team…</option>
                   <option v-for="t in peerTeams" :key="t.id" :value="t.id">
                     {{ t.name }}
                   </option>
                 </select>
-                <div class="form-text">
-                  Includes other teams you belong to. Cannot share with the owning team (use project linking instead).
-                </div>
               </div>
-              <div class="col-6 col-md-3">
-                <label class="form-label">Access</label>
-                <select v-model="shareForm.access_type" class="form-select">
-                  <option value="read">read</option>
-                  <option value="read_write">read_write</option>
+              <div class="col-8 col-sm-auto">
+                <label class="form-label small mb-1" for="share-access">Access</label>
+                <select id="share-access" v-model="shareForm.access_type" class="form-select">
+                  <option value="read">Read</option>
+                  <option value="read_write">Read and write</option>
                 </select>
               </div>
-              <div class="col-6 col-md-2">
+              <div class="col-4 col-sm-auto">
                 <button type="button" class="btn btn-outline-primary w-100"
                   :disabled="shareBusy || !shareForm.target_team_id" @click="createShare">
                   Share
                 </button>
               </div>
+            </div>
+            <div class="form-text mb-3">
+              Lists other teams, including ones you also belong to. The owning team links it from its projects instead.
             </div>
 
             <div v-if="shareMessage" class="alert py-2" :class="shareOk ? 'alert-success' : 'alert-danger'">
@@ -165,7 +177,7 @@
                     {{ s.target_team_name }}
                   </div>
                   <div class="text-muted">
-                    {{ s.access_type }}
+                    {{ s.access_type === 'read_write' ? 'Read and write' : 'Read' }}
                     <template v-if="s.shared_at"> · {{ formatWhen(s.shared_at) }}</template>
                   </div>
                 </div>
@@ -185,14 +197,112 @@
             </template>
           </div>
         </div>
+      </div>
 
-        <div v-if="canManageCatalog" class="card p-3 mt-3 border-secondary">
-          <h5 class="card-title mb-2">Catalog row</h5>
+      <div class="col-12">
+        <div id="data" class="card p-3">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h5 class="card-title mb-0">Data</h5>
+            <div v-if="canImport && importers.length" class="ms-auto d-flex flex-wrap align-items-center gap-2">
+              <button
+                type="button"
+                class="btn btn-sm"
+                :class="importOpen ? 'btn-outline-secondary' : 'btn-primary'"
+                @click="importOpen = !importOpen"
+              >
+                <i v-if="!importOpen" class="bi bi-play-fill" aria-hidden="true"></i>
+                {{ importOpen ? 'Hide import' : tables.length ? 'Re-run import' : 'Import files…' }}
+              </button>
+              <button
+                v-if="tables.length"
+                type="button"
+                class="btn btn-sm btn-link text-danger text-decoration-none"
+                @click="clearModal?.open()"
+              >
+                Start over
+              </button>
+            </div>
+          </div>
           <p class="small text-muted mb-3">
-            W4H never deletes the catalog row while tables exist. Archive retires an entry you no longer need:
-            it disappears from projects and <strong>Add existing</strong>, revokes outbound shares,
-            and blocks new ingestion. You can restore it later from the archived list. When a dataset
-            has no tables and you are the owner/admin, you can remove the catalog row outright instead.
+            Tables in this dataset (e.g. subjects, wearables, demographics), added by import.
+            Every project that links this dataset sees the same tables.
+          </p>
+
+          <RunContributionDialog
+            v-if="canImport && importers.length && importOpen"
+            class="mb-3"
+            embedded
+            variant="import"
+            :dataset-id="form.id"
+            :table-count="tables.length"
+            :contributions="importers"
+            :local-run-targets="[runTarget]"
+            :catalog-run-targets="[]"
+            can-manage
+            @run-complete="refreshTables"
+            @dismiss="importOpen = false"
+          />
+
+          <div v-if="tables.length === 0" class="small text-muted mb-2">
+            <template v-if="form.read_only">No tables in this sample.</template>
+            <template v-else-if="form.status === 'archived'">No tables. Restore the dataset to import.</template>
+            <template v-else-if="canImport && !importers.length">
+              No tables yet. No file importer is installed on this server.
+            </template>
+            <template v-else-if="canImport">No tables yet.</template>
+            <template v-else>No tables yet. An Admin of the owning team imports them here.</template>
+          </div>
+          <ul v-else class="list-group list-group-flush">
+            <li v-for="t in tables" :key="t.name" class="list-group-item px-0">
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="fw-semibold">{{ t.name }}</div>
+                <span class="badge rounded-pill fw-normal" :class="provenanceClass(t)">{{ provenanceStatus(t) }}</span>
+              </div>
+              <div class="small text-muted">
+                {{ provenanceLine(t) }}
+                <template v-if="tableRowsLabel(t)"> · {{ tableRowsLabel(t) }}</template>
+                <template v-if="t.provenance?.imported_at"> · {{ formatWhen(t.provenance.imported_at) }}</template>
+              </div>
+            </li>
+          </ul>
+        </div>
+
+        <DatasetClearDataModal
+          v-if="canImport"
+          ref="clearModal"
+          :dataset-id="form.id"
+          :dataset-name="form.name"
+          :table-count="tables.length"
+          @cleared="refreshTables"
+        />
+      </div>
+
+      <div v-if="canManageCatalog" class="col-12">
+        <div id="remove" class="card p-3 border-secondary">
+          <h5 class="card-title mb-2">Archive or delete</h5>
+          <ul class="small text-muted ps-3 mb-3">
+            <li v-if="form.status !== 'archived'" class="mb-1">
+              <strong>Archive</strong> unlinks it from every project, revokes shares with other teams and
+              stops imports. Its tables are kept, and you can restore it.
+            </li>
+            <li v-else class="mb-1">
+              <strong>Restore</strong> makes it available again. Projects and shares are not re-linked:
+              add it again from each project’s Manage project page.
+            </li>
+            <li v-if="canDelete">
+              <strong>Delete</strong> removes the dataset<template v-if="tables.length"> and its
+              {{ tables.length }} {{ tables.length === 1 ? 'table' : 'tables' }}</template> for good.
+              The audit trail and IRB reports keep its history.
+            </li>
+          </ul>
+          <div v-if="linkedProjects.length" class="alert alert-warning small py-2 mb-3">
+            <strong>In use by {{ projectNames }}.</strong>
+            Archiving or deleting removes it from {{ linkedProjects.length === 1 ? 'that project' : 'those projects' }}:
+            their members lose access to its data, charts and queries.
+          </div>
+          <p v-else class="small mb-3">
+            <i class="bi bi-check-circle text-success me-1" aria-hidden="true"></i>
+            Not linked to any project, so no project is affected.
           </p>
           <div v-if="archiveMessage" class="alert py-2" :class="archiveOk ? 'alert-success' : 'alert-danger'">
             {{ archiveMessage }}
@@ -201,33 +311,25 @@
             {{ deleteMessage }}
           </div>
           <div class="d-flex flex-wrap gap-2">
-            <button v-if="form.status !== 'archived' && !canDeleteCompletely" type="button"
+            <button v-if="form.status !== 'archived'" type="button"
               class="btn btn-outline-secondary" :disabled="archiveBusy || (form.read_only && !canChangeTeam)"
               @click="archiveDataset">
               <span v-if="archiveBusy" class="spinner-border spinner-border-sm me-2" />
               Archive dataset
             </button>
-            <button v-else-if="form.status !== 'archived' && canDeleteCompletely" type="button"
-              class="btn btn-outline-danger" :disabled="deleteBusy || archiveBusy" @click="deleteDatasetCompletely">
-              <span v-if="deleteBusy" class="spinner-border spinner-border-sm me-2" />
-              Delete dataset
+            <button v-else type="button" class="btn btn-outline-primary" :disabled="archiveBusy"
+              @click="restoreDataset">
+              <span v-if="archiveBusy" class="spinner-border spinner-border-sm me-2" />
+              Restore dataset
             </button>
-            <template v-else>
-              <button type="button" class="btn btn-outline-primary" :disabled="archiveBusy"
-                @click="restoreDataset">
-                <span v-if="archiveBusy" class="spinner-border spinner-border-sm me-2" />
-                Restore dataset
-              </button>
-              <!-- Empty archived rows: same catalog-only delete as active empty (API refuses if any tables). -->
-              <button v-if="canDeleteCompletely" type="button" class="btn btn-outline-danger"
-                :disabled="deleteBusy || archiveBusy" @click="deleteDatasetCompletely">
-                <span v-if="deleteBusy" class="spinner-border spinner-border-sm me-2" />
-                Delete catalog row
-              </button>
-            </template>
+            <button v-if="canDelete" type="button" class="btn btn-outline-danger"
+              :disabled="deleteBusy || archiveBusy" @click="deleteDatasetCompletely">
+              <span v-if="deleteBusy" class="spinner-border spinner-border-sm me-2" />
+              Delete dataset…
+            </button>
           </div>
-          <div v-if="form.read_only && form.status !== 'archived' && !canChangeTeam" class="form-text mt-2">
-            Platform sample datasets can only be archived by Super admin.
+          <div v-if="form.read_only" class="form-text mt-2">
+            Platform sample datasets cannot be deleted<template v-if="!canChangeTeam">, and only Super admin can archive them</template>.
           </div>
         </div>
       </div>
@@ -240,6 +342,28 @@
               :
             'Confirm restore' }}
           </h5>
+          <div v-if="pendingAction === 'delete'" class="alert alert-danger small py-2 mb-3">
+            <template v-if="tables.length">
+              This deletes <strong>{{ tables.length }} {{ tables.length === 1 ? 'table' : 'tables' }}</strong>
+              and the dataset. It cannot be undone.
+            </template>
+            <template v-else>This deletes the dataset. It cannot be undone.</template>
+            The audit trail and IRB reports keep its history.
+          </div>
+          <div v-if="pendingAction === 'archive'" class="alert alert-secondary small py-2 mb-3">
+            Archiving keeps its tables, revokes shares with other teams and stops imports.
+            Restoring does not re-link projects.
+          </div>
+          <div
+            v-if="(pendingAction === 'delete' || pendingAction === 'archive') && linkedProjects.length"
+            class="alert alert-warning small py-2 mb-3"
+          >
+            <strong>
+              Removes it from {{ linkedProjects.length }} {{ linkedProjects.length === 1 ? 'project' : 'projects' }}:
+              {{ projectNames }}.
+            </strong>
+            Their members lose access to its data, charts and queries.
+          </div>
           <p class="small text-muted mb-3">
             Type <strong>{{ form.name }}</strong> exactly and check the box below to continue.
           </p>
@@ -265,41 +389,17 @@
         </div>
       </dialog>
 
-      <div class="col-12 col-lg-5">
-        <div class="card p-3">
-          <h5 class="card-title mb-3">Tables</h5>
-          <p class="small text-muted mb-3">
-            Tables in this dataset (e.g. subjects, wearables, demographics).
-            Added by ingestion — not one row per device.
-            Provenance and charts live on the project dataset.
-          </p>
-
-          <div v-if="tables.length === 0" class="small text-muted mb-2">
-            No tables yet. Load from a project with Import….
-          </div>
-          <ul v-else class="list-group list-group-flush">
-            <li v-for="t in tables" :key="t.name" class="list-group-item px-0">
-              <div class="d-flex flex-wrap align-items-center gap-2">
-                <div class="fw-semibold">{{ t.name }}</div>
-                <span class="badge rounded-pill fw-normal" :class="provenanceClass(t)">{{ provenanceStatus(t) }}</span>
-              </div>
-              <div class="small text-muted">
-                {{ provenanceLine(t) }}
-                <template v-if="tableRowsLabel(t)"> · {{ tableRowsLabel(t) }}</template>
-                <template v-if="t.provenance?.imported_at"> · {{ formatWhen(t.provenance.imported_at) }}</template>
-              </div>
-            </li>
-          </ul>
-        </div>
-      </div>
     </div>
   </main>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, authHeaders } from '@/utils/api';
+import { isImporterContribution } from '@/utils/contributionKinds';
+import RunContributionDialog from '@/components/project/RunContributionDialog.vue';
+import DatasetClearDataModal from '@/components/dataset/DatasetClearDataModal.vue';
 import { formatNumber } from '@/utils/format';
 import { useUserStore } from '@/stores/user';
 import { isSuperAdmin } from '@/utils/roles';
@@ -368,7 +468,78 @@ const canShare = computed(() => canShareOwned.value && !!form.team_id);
 const canManageCatalog = computed(
   () => (canShareOwned.value || canChangeTeam.value) && !!form.team_id
 );
-const canDeleteCompletely = computed(() => !!form.id && tables.value.length === 0 && canManageCatalog.value);
+// Owning team's Admin; a dataset with tables is deleted together with them (API delete_data).
+const projectNames = computed(() =>
+  linkedProjects.value.map((p) => (p.archived ? `${p.name} (archived)` : p.name)).join(', ')
+);
+
+/** Projects list with the project highlighted; archived ones sit under the Archived filter. */
+function projectListTo(p) {
+  return {
+    name: 'adminProjects',
+    query: p.archived ? { status: 'archived', highlight: p.id } : { highlight: p.id },
+  };
+}
+const canDelete = computed(() => !!form.id && canManageCatalog.value && !form.read_only);
+
+// Data: this page is the one place to import, re-import, or start over (owning team's Admin).
+const importers = ref([]);
+const importOpen = ref(false);
+const clearModal = ref(null);
+const canImport = computed(
+  () => canManageCatalog.value && !!form.id && !form.read_only && form.status !== 'archived'
+);
+
+/** The importer behind the newest imported table, so Re-run import preselects it. */
+const lastImporterSlug = computed(() => {
+  let best = null;
+  for (const t of tables.value) {
+    const p = t?.provenance;
+    if (!p?.producer?.slug || ['contribution', 'redcap', 'query'].includes(p.kind)) continue;
+    if (!best || String(p.imported_at || '') > String(best.imported_at || '')) best = p;
+  }
+  return best?.producer?.slug || null;
+});
+
+const runTarget = computed(() => ({
+  id: form.id,
+  name: form.name,
+  description: form.description,
+  table_count: tables.value.length,
+  read_only: form.read_only,
+  last_importer_slug: lastImporterSlug.value,
+  loaded: tables.value.length > 0,
+}));
+
+async function loadImporters() {
+  try {
+    const res = await api.get('/contributions', authHeaders());
+    // File importers only (drop your export); sample packages stay under Contributions.
+    importers.value = (res.data || []).filter(
+      (c) => c.runnable && isImporterContribution(c) && c.file_input
+    );
+  } catch {
+    importers.value = [];
+  }
+}
+
+function fetchDataset(id) {
+  return api.get(`datasets/${encodeURIComponent(id || '')}`, {
+    ...authHeaders(),
+    params: { catalog: 1 },
+  });
+}
+
+/** After an import or Start over: refresh tables only, keeping unsaved name/description edits. */
+async function refreshTables() {
+  if (!form.id) return;
+  try {
+    const res = await fetchDataset(form.id);
+    tables.value = Array.isArray(res.data?.tables) ? res.data.tables : [];
+  } catch {
+    /* the import log already reported the outcome */
+  }
+}
 
 function snapshotForm() {
   return {
@@ -458,6 +629,7 @@ function applyDataset(d) {
     linkedProjects.value = d.projects.map((p) => ({
       id: p.id || p.project_id || '',
       name: p.name,
+      archived: p.status === 'archived',
     }));
   } else {
     const names = String(d.project_names || '')
@@ -636,7 +808,12 @@ async function deleteDatasetCompletely() {
   deleteMessage.value = '';
   deleteOk.value = false;
   try {
-    await api.delete(`datasets/${encodeURIComponent(form.id)}`, authHeaders());
+    await api.delete(`datasets/${encodeURIComponent(form.id)}`, {
+      ...authHeaders(),
+      data: tables.value.length
+        ? { delete_data: true, confirm_name: confirmationName.value.trim() }
+        : undefined,
+    });
     deleteOk.value = true;
     deleteMessage.value = 'Dataset deleted.';
     pendingAction.value = null;
@@ -657,11 +834,7 @@ async function deleteDatasetCompletely() {
 onMounted(async () => {
   try {
     const id = props.id || (Array.isArray(route.params.id) ? route.params.id[0] : route.params.id);
-    const requests = [api.get(`datasets/${encodeURIComponent(id || '')}`, {
-      ...authHeaders(),
-      params: { catalog: 1 }
-    })];
-    const [datasetRes] = await Promise.all(requests);
+    const datasetRes = await fetchDataset(id);
     applyDataset(datasetRes.data || {});
 
     // Probe share management (403 for recipients of inbound shares).
@@ -678,11 +851,20 @@ onMounted(async () => {
         canShareOwned.value = false;
       }
     }
+    if (canImport.value) {
+      await loadImporters();
+      // An empty dataset opens straight on the drop zone.
+      importOpen.value = tables.value.length === 0;
+    }
   } catch (error) {
     message.value = error.response?.data?.error || error.message || 'Failed to load dataset.';
     ok.value = false;
   } finally {
     loaded.value = true;
+  }
+  if (route.hash) {
+    await nextTick();
+    document.getElementById(route.hash.slice(1))?.scrollIntoView({ block: 'start' });
   }
 });
 

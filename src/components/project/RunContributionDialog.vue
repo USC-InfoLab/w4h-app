@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { Modal } from 'bootstrap';
 import { api, authHeaders } from '@/utils/api';
 import { contributionKinds } from '@/utils/contributionKinds';
@@ -9,7 +9,18 @@ import {
   pathMatchesHint,
 } from '@/utils/importerDetect';
 import { planImportWizard, otherExportFormat, participantKeyFromPath, fileKindLabel, vendorDocsForStep } from '@/utils/knownWearables';
-import { peekFile, peekModeLabel, PEEK_LINES, BINARY_EXTS, extOfPath } from '@/utils/textPeek';
+import {
+  peekFile,
+  peekMore,
+  peekModeLabel,
+  profileWholeFile,
+  buildRowIndex,
+  readRows,
+  PEEK_LINES,
+  BINARY_EXTS,
+  extOfPath,
+} from '@/utils/textPeek';
+import { peekAvro, readAvroRows } from '@/utils/avroPeek';
 import FilePeekPane from '@/components/project/FilePeekPane.vue';
 import ImportFileTable from '@/components/project/ImportFileTable.vue';
 
@@ -71,6 +82,8 @@ const manualPick = ref(false);
 // Large files the importer loads only on request (contribution.yaml `optional_files`, e.g. raw Avro).
 const optionalFiles = ref([]);
 const includeOptional = ref(false);
+// Choices for this import (contribution.yaml `options:`, ADR-022), keyed by option key.
+const runOptions = ref({});
 // Same totals as w4h-api lib/contribution-uploads.js (one load).
 const MAX_UPLOAD_TOTAL_BYTES = 1024 ** 3;
 // Longest file list drawn under "Show files" (a site folder can hold thousands).
@@ -84,12 +97,111 @@ function fileFolder(path) {
 }
 
 const peekPath = ref('');
-const peekMode = ref('head');
+// The file list's order on screen (search + sort), for "File 3 of 42" and ‹ ›.
+const peekOrder = ref([]);
+
+function stepPeekFile(delta) {
+  const i = peekOrder.value.indexOf(peekPath.value);
+  const next = peekOrder.value[i + delta];
+  if (i >= 0 && next) openPeek(next);
+}
 const peekKind = ref('text');
 const peekColumns = ref([]);
-const peekRows = ref([]);
+const peekRows = ref([]); // the first rows, shown at once
 const peekText = ref('');
 const peekMeta = ref('');
+// Avro: the signals in the file and the one shown in the grid.
+const peekSignals = ref([]);
+const peekSignal = ref('');
+const peekProfiles = ref([]);
+const peekProfileProgress = ref(null);
+// Tables: every row is scrollable. Row count (null while counting) and a reader for any rows.
+const peekRowCount = ref(null);
+const peekFetchRows = shallowRef(null);
+// Plain text (not a table): more lines load at the end of the scroll, up to a cap.
+const PEEK_MAX_LINES = 5000;
+const peekCursor = ref(null);
+const peekLoadingMore = ref(false);
+const peekCapped = computed(
+  () => !!peekCursor.value && (peekText.value ? peekText.value.split('\n').length : 0) >= PEEK_MAX_LINES
+);
+
+async function loadMorePeek() {
+  const path = peekPath.value;
+  const cursor = peekCursor.value;
+  if (!path || !cursor || peekLoadingMore.value || peekCapped.value) return;
+  peekLoadingMore.value = true;
+  try {
+    const file = fileForPath(path);
+    if (!file) return;
+    const m = await peekMore(file, path, cursor, PEEK_LINES);
+    if (peekPath.value !== path) return;
+    if (m.lines.length) peekText.value = `${peekText.value}\n${m.lines.join('\n')}`;
+    peekCursor.value = m.cursor;
+  } catch (e) {
+    peekError.value = e.message || 'Could not read more of this file.';
+    peekCursor.value = null;
+  } finally {
+    peekLoadingMore.value = false;
+  }
+}
+
+// Read once per dropped file: the row index (for scrolling) and whole-file column insights.
+const rowIndexes = new WeakMap();
+const wholeProfiles = new WeakMap();
+
+function once(cache, file, make) {
+  if (!cache.has(file)) {
+    cache.set(
+      file,
+      make().catch((e) => {
+        cache.delete(file);
+        throw e;
+      })
+    );
+  }
+  return cache.get(file);
+}
+
+async function loadRowIndex(file, path) {
+  try {
+    const index = await once(rowIndexes, file, () => buildRowIndex(file, path));
+    if (peekPath.value !== path || !index.table) return;
+    peekFetchRows.value = (start, count) => readRows(file, index, start, count);
+    peekRowCount.value = index.count;
+    setTableMeta(file, index.count, index.delimiter);
+  } catch {
+    // Scrolling stays on the first rows; the preview itself still works.
+  }
+}
+
+async function loadWholeProfiles(file, path) {
+  const job = once(wholeProfiles, file, () =>
+    profileWholeFile(file, path, (f) => {
+      if (peekPath.value === path) peekProfileProgress.value = f;
+    })
+  );
+  if (peekPath.value === path && !peekProfiles.value.length) peekProfileProgress.value = 0;
+  try {
+    const profiles = await job;
+    if (peekPath.value === path) peekProfiles.value = profiles || [];
+  } catch {
+    // Insights fall back to the rows shown; the preview itself still works.
+  } finally {
+    if (peekPath.value === path) peekProfileProgress.value = null;
+  }
+}
+
+function setTableMeta(file, count, delimiter) {
+  peekMeta.value = [
+    count != null ? `${count.toLocaleString()} ${count === 1 ? 'row' : 'rows'}` : '',
+    delimiter === '\t' || delimiter === 'tab' ? 'tab-separated' : '',
+    `${formatBytes(file.size)} on disk`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 const peekUrl = ref('');
 const peekBusy = ref(false);
 const peekError = ref('');
@@ -107,41 +219,85 @@ function revokePeekUrl() {
   peekUrl.value = '';
 }
 
-function closePeek() {
-  peekPath.value = '';
-  peekKind.value = 'text';
+function resetPeekData() {
   peekColumns.value = [];
   peekRows.value = [];
   peekText.value = '';
+  peekProfiles.value = [];
+  peekProfileProgress.value = null;
+  peekRowCount.value = null;
+  peekFetchRows.value = null;
+  peekCursor.value = null;
+}
+
+function closePeek() {
+  peekPath.value = '';
+  peekKind.value = 'text';
   peekError.value = '';
   peekMeta.value = '';
+  peekSignals.value = [];
+  peekSignal.value = '';
+  resetPeekData();
   revokePeekUrl();
 }
 
-async function openPeek(path, mode = 'head') {
+async function openPeek(path) {
   const sameFile = peekPath.value === path;
   peekPath.value = path;
-  peekMode.value = mode === 'tail' ? 'tail' : 'head';
   peekBusy.value = true;
   peekError.value = '';
   if (!sameFile) {
-    peekColumns.value = [];
-    peekRows.value = [];
-    peekText.value = '';
-    revokePeekUrl();
+    peekSignal.value = '';
+    // An open PDF keeps showing; its blob URL is no longer needed once loaded.
+    if (peekObjectUrl) URL.revokeObjectURL(peekObjectUrl);
+    peekObjectUrl = '';
   }
+  // The previous file stays on screen, dimmed, until this one is read (stepping with ‹ › keeps the layout).
+  let committed = false;
+  const commit = () => {
+    if (committed) return;
+    committed = true;
+    resetPeekData();
+    if (!sameFile) peekSignals.value = [];
+    if (!peekObjectUrl) peekUrl.value = '';
+  };
   try {
     const file = fileForPath(path);
     if (!file) throw new Error('That file is no longer in this drop.');
     const ext = extOfPath(path);
     if (ext === 'pdf') {
+      commit();
       peekObjectUrl = URL.createObjectURL(file);
       peekUrl.value = peekObjectUrl;
       peekKind.value = 'pdf';
       peekMeta.value = `${formatBytes(file.size)} · PDF`;
       return;
     }
+    if (ext === 'avro') {
+      // Decoded in the browser: every signal, its time resolution and missing values, as a table.
+      const result = await peekAvro(file, 0, peekSignal.value, PEEK_LINES);
+      if (peekPath.value !== path) return;
+      commit();
+      peekSignals.value = result.signals;
+      peekSignal.value = result.signal;
+      if (!result.signals.length) {
+        peekKind.value = 'binary';
+        peekText.value = 'No time series found in this Avro file.';
+        return;
+      }
+      peekKind.value = 'csv';
+      peekColumns.value = result.columns;
+      peekRows.value = result.rows;
+      peekProfiles.value = result.profiles;
+      const sig = result.signals.find((x) => x.key === result.signal);
+      const key = result.signal;
+      peekFetchRows.value = (start, count) => readAvroRows(file, key, start, count);
+      peekRowCount.value = sig?.count ?? 0;
+      peekMeta.value = ['Avro', `${(sig?.count ?? 0).toLocaleString()} ${sig?.label || ''} samples`, `${formatBytes(file.size)} on disk`].join(' · ');
+      return;
+    }
     if (BINARY_EXTS.includes(ext)) {
+      commit();
       const known = otherExportFormat(ext);
       peekKind.value = 'binary';
       peekMeta.value = `${formatBytes(file.size)} · .${ext}`;
@@ -150,21 +306,29 @@ async function openPeek(path, mode = 'head') {
         : `This .${ext} file is binary. W4H does not decode it in the browser.`;
       return;
     }
-    const result = await peekFile(file, peekMode.value, path);
+    const result = await peekFile(file, 0, path);
+    if (peekPath.value !== path) return;
+    commit();
     peekKind.value = result.kind;
     peekColumns.value = result.columns || [];
     peekRows.value = result.rows || [];
     peekText.value = result.text || '';
-    const delim = result.delimiter === 'tab' ? 'tab-separated' : '';
-    peekMeta.value = [peekModeLabel(peekMode.value, result), delim, `${formatBytes(file.size)} on disk`]
-      .filter(Boolean)
-      .join(' · ');
+    if (result.kind === 'csv') {
+      setTableMeta(file, null, result.delimiter);
+      loadRowIndex(file, path);
+      loadWholeProfiles(file, path);
+    } else {
+      peekCursor.value = result.cursor || null;
+      peekMeta.value = [peekModeLabel(0, result), `${formatBytes(file.size)} on disk`].join(' · ');
+    }
   } catch (e) {
+    if (peekPath.value !== path) return;
+    commit();
     peekKind.value = 'text';
     peekMeta.value = '';
     peekError.value = e.message || 'Could not read this file.';
   } finally {
-    peekBusy.value = false;
+    if (peekPath.value === path) peekBusy.value = false;
   }
 }
 const dropBlocked = ref(false);
@@ -428,6 +592,38 @@ const optionalGroups = computed(() => {
     })
     .filter((g) => g.count > 0);
 });
+// Declared choices that apply now: one that `requires` optional files shows only while they are included.
+const shownRunOptions = computed(() => (filePrompt.value?.options || [])
+  .map((opt) => {
+    if (!opt.requires) return { ...opt, rowsAdded: 0 };
+    const files = includeOptional.value
+      ? optionalFiles.value.filter((f) => pathMatchesHint(f.relativePath, opt.requires)).length
+      : 0;
+    return files ? { ...opt, rowsAdded: (opt.rows_per_file || 0) * files } : null;
+  })
+  .filter(Boolean));
+function runOptionOn(opt) {
+  return opt.key in runOptions.value ? runOptions.value[opt.key] : opt.default === true;
+}
+function setRunOption(opt, on) {
+  runOptions.value = { ...runOptions.value, [opt.key]: on };
+}
+/** Every declared key; a hidden choice is sent off so it never applies to files that are not loaded. */
+function runOptionsBody() {
+  const declared = filePrompt.value?.options || [];
+  if (!declared.length) return null;
+  const shown = new Set(shownRunOptions.value.map((o) => o.key));
+  return Object.fromEntries(declared.map((o) => [o.key, shown.has(o.key) && runOptionOn(o)]));
+}
+function roughRows(n) {
+  if (n >= 1e9) return `about ${(n / 1e9).toPrecision(2)} billion rows`;
+  if (n >= 1e6) return `about ${(n / 1e6).toPrecision(2)} million rows`;
+  if (n >= 1e3) return `about ${Math.round(n / 1e3).toLocaleString()} thousand rows`;
+  return `about ${n.toLocaleString()} rows`;
+}
+const runOptionsRowsAdded = computed(() =>
+  shownRunOptions.value.reduce((n, o) => n + (runOptionOn(o) ? o.rowsAdded : 0), 0)
+);
 const optionalTooBig = computed(
   () => bytesOf(pickedFiles.value) + bytesOf(optionalFiles.value) > MAX_UPLOAD_TOTAL_BYTES
 );
@@ -601,6 +797,10 @@ const filesButtonLabel = computed(() => {
 });
 
 const folderButtonLabel = computed(() => filePrompt.value?.folder_button || 'Choose folder');
+// Chrome's own "Upload N files to this site?" prompt (folder picker) can alarm people
+// handling PHI; say where the files go. Pilot installs run at 127.0.0.1 (ADR-031).
+const siteHost = window.location.hostname;
+const servedFromThisComputer = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(siteHost);
 
 const importerBlurb = computed(() => {
   if (!activeContribution.value) {
@@ -752,6 +952,7 @@ function clearPickedFiles() {
   pickedFiles.value = [];
   optionalFiles.value = [];
   includeOptional.value = false;
+  runOptions.value = {};
   skippedNote.value = '';
   skippedFiles.value = [];
   detectNote.value = null;
@@ -1027,6 +1228,7 @@ async function stagePickedFiles() {
   );
   const uploadId = created.data?.upload_id;
   if (!uploadId) throw new Error('Could not start the upload.');
+  stagingUploadId = uploadId;
   const list = filesToUpload.value;
   const total = list.length;
   try {
@@ -1050,14 +1252,44 @@ async function stagePickedFiles() {
       );
     }
   } catch (e) {
-    try {
-      await api.delete(`/contributions/uploads/${encodeURIComponent(uploadId)}`, authHeaders());
-    } catch {
-      /* the staged folder expires on its own */
-    }
+    stagingUploadId = null;
+    await discardUpload(uploadId, 'upload_failed');
     throw e;
   }
   return uploadId;
+}
+
+// Staged files are participant data: never leave them on the server longer than the
+// import needs. The API also deletes them after the run and expires leftovers.
+let stagingUploadId = null;
+
+async function discardUpload(uploadId, reason = 'cancelled') {
+  if (!uploadId) return;
+  try {
+    await api.delete(`/contributions/uploads/${encodeURIComponent(uploadId)}`, {
+      ...authHeaders(),
+      params: { reason },
+    });
+  } catch {
+    /* the API expires it on its own */
+  }
+}
+
+/** Tab closed or dialog removed mid-upload: ask the API to drop what was sent so far. */
+function abandonStagingUpload() {
+  const id = stagingUploadId;
+  if (!id) return;
+  stagingUploadId = null;
+  try {
+    const base = String(api.defaults.baseURL || '').replace(/\/$/, '');
+    fetch(`${base}/contributions/uploads/${encodeURIComponent(id)}?reason=cancelled`, {
+      method: 'DELETE',
+      headers: { authorization: authHeaders().headers.authorization || '' },
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    /* the API expires it on its own */
+  }
 }
 
 async function startRun(useFiles = false) {
@@ -1072,10 +1304,14 @@ async function startRun(useFiles = false) {
   let uploadId = null;
   try {
     if (useFiles) uploadId = await stagePickedFiles();
+    // Handed to the run: from here the API owns cleanup (after the run, or on a failed start).
+    stagingUploadId = null;
     uploading.value = '';
     const body = { dataset_id: runDatasetId.value };
     if (!isAnalysis.value) body.mode = runMode.value;
     if (uploadId) body.upload_id = uploadId;
+    const options = isAnalysis.value ? null : runOptionsBody();
+    if (options) body.options = options;
     const res = await api.post(
       `/contributions/${runSlug.value}/run`,
       body,
@@ -1092,6 +1328,8 @@ async function startRun(useFiles = false) {
     }
   } catch (e) {
     uploading.value = '';
+    // The API deletes the upload when it refuses the run; this covers a lost response.
+    if (uploadId && !e.response) discardUpload(uploadId, 'start_failed');
     runError.value =
       e.response?.data?.error ||
       e.message ||
@@ -1112,7 +1350,11 @@ onMounted(() => {
   modal = new Modal(modalEl.value);
 });
 
+window.addEventListener('pagehide', abandonStagingUpload);
+
 onBeforeUnmount(() => {
+  window.removeEventListener('pagehide', abandonStagingUpload);
+  abandonStagingUpload();
   stopPolling();
   revokePeekUrl();
   modal?.dispose();
@@ -1169,7 +1411,7 @@ defineExpose({ open, close });
             <div v-else-if="importerMismatch" class="alert alert-warning py-2 small mt-2 mb-0">
               This dataset was loaded with <strong>{{ importerMismatch }}</strong>.
               A different importer adds its own tables next to the existing ones and leaves those in place.
-              If those tables are wrong, load into a new dataset and unlink this one in project Settings.
+              If those tables are wrong, load into a new dataset and unlink this one in Manage project.
             </div>
           </div>
 
@@ -1200,7 +1442,7 @@ defineExpose({ open, close });
                 <span v-if="sig.physical_table" class="text-muted">→ {{ sig.physical_table }}</span>
               </li>
             </ul>
-            <p v-else class="small text-muted mb-0">No mapped signals yet — load data on the Project datasets tab first.</p>
+            <p v-else class="small text-muted mb-0">No mapped signals yet. Import data on the dataset page first.</p>
           </div>
 
           <div v-if="!isAnalysis && runTargetEmpty && !filesFirst && !importerSelectBelow" class="mb-3">
@@ -1326,6 +1568,20 @@ defineExpose({ open, close });
                   {{ filesFirst ? 'Choose folder' : folderButtonLabel }}
                 </button>
               </div>
+              <p class="folder-upload-note small text-muted mb-0 mt-2">
+                <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>
+                <template v-if="servedFromThisComputer">
+                  With <strong>Choose folder</strong>, your browser asks to “upload” the folder. W4H runs on
+                  this computer, so the files stay here. Only the file types the importer reads are loaded, and the
+                  uploaded copies are deleted after the import.
+                </template>
+                <template v-else>
+                  With <strong>Choose folder</strong>, your browser asks to upload the folder to {{ siteHost }}.
+                  Only the file types the importer reads are sent, when you start the load, and they are deleted
+                  after the import.
+                </template>
+                Dragging the folder here skips that question.
+              </p>
               <div
                 v-if="filesFirst && manualPick && showContributionPicker"
                 class="file-drop-importer text-start mt-3"
@@ -1477,13 +1733,15 @@ defineExpose({ open, close });
                         :optional-docs-url="isCurrentLoadRow(row) ? vendorHref(optionalGroups[0]?.docs_url) : ''"
                         :optional-docs-label="optionalGroups[0]?.docs_label || ''"
                         @peek="openPeek"
+                        @order="peekOrder = $event"
                         @update:include-optional="includeOptional = $event"
                       />
                     </div>
                     <div v-if="peekBelongsToRow(row)" class="import-peek">
                       <FilePeekPane
                         :path="peekPath"
-                        :mode="peekMode"
+                        :file-number="peekOrder.indexOf(peekPath) + 1"
+                        :file-count="peekOrder.length"
                         :kind="peekKind"
                         :columns="peekColumns"
                         :rows="peekRows"
@@ -1493,8 +1751,19 @@ defineExpose({ open, close });
                         :busy="peekBusy"
                         :error="peekError"
                         :peek-lines="PEEK_LINES"
+                        :signals="peekSignals"
+                        :signal="peekSignal"
+                        :column-profiles="peekProfiles"
+                        :profile-progress="peekProfileProgress"
+                        :row-count="peekRowCount"
+                        :fetch-rows="peekFetchRows"
+                        :has-more="!!peekCursor && !peekCapped"
+                        :loading-more="peekLoadingMore"
+                        :capped="peekCapped"
+                        @more="loadMorePeek"
                         @close="closePeek"
-                        @slice="openPeek(peekPath, $event)"
+                        @signal="peekSignal = $event; openPeek(peekPath)"
+                        @file="stepPeekFile"
                       />
                     </div>
                     <div class="import-workspace-actions">
@@ -1506,6 +1775,26 @@ defineExpose({ open, close });
                         <p v-if="optionalGroups.length" class="small text-muted mb-2">
                           {{ includeOptional ? 'Raw Avro is included in this load.' : 'Raw Avro is not included unless you tick Include in the list.' }}
                         </p>
+                        <fieldset v-if="shownRunOptions.length" class="import-run-options mb-2">
+                          <legend class="small fw-semibold mb-1">Also load at full resolution (off unless you need them)</legend>
+                          <div v-for="opt in shownRunOptions" :key="opt.key" class="form-check small mb-1">
+                            <input
+                              :id="`run-option-${opt.key}`"
+                              class="form-check-input"
+                              type="checkbox"
+                              :checked="runOptionOn(opt)"
+                              :disabled="busy"
+                              @change="setRunOption(opt, $event.target.checked)"
+                            />
+                            <label class="form-check-label" :for="`run-option-${opt.key}`">
+                              {{ opt.label }}<span v-if="opt.rowsAdded" class="text-muted"> · adds {{ roughRows(opt.rowsAdded) }}</span>
+                            </label>
+                            <div v-if="opt.help" class="text-muted">{{ opt.help }}</div>
+                          </div>
+                          <p v-if="runOptionsRowsAdded" class="small text-muted mb-0">
+                            Row counts are estimates from the number of files. Large loads take a while; the progress bar shows each table.
+                          </p>
+                        </fieldset>
                         <div v-if="skippedTotal" class="small text-muted mb-2">
                           <p v-for="g in skippedGroups" :key="g.key" class="mb-1">
                             {{ g.count }} {{ g.label.toLowerCase() }} — {{ g.why }}
@@ -1617,7 +1906,7 @@ defineExpose({ open, close });
             <div v-if="importerMismatch" class="alert alert-warning py-2 small mt-2 mb-0">
               This dataset was loaded with <strong>{{ importerMismatch }}</strong>.
               A different importer adds its own tables next to the existing ones and leaves those in place.
-              If those tables are wrong, load into a new dataset and unlink this one in project Settings.
+              If those tables are wrong, load into a new dataset and unlink this one in Manage project.
             </div>
             <template v-else-if="runTargetEmpty && runSlug">
               <p v-if="importerBlurb" class="small mb-1 mt-2">{{ importerBlurb }}</p>
@@ -1775,7 +2064,8 @@ defineExpose({ open, close });
 
 .modal-xl {
   /* Bootstrap only widens .modal-xl from the xl breakpoint (~1200px). */
-  --bs-modal-width: min(70rem, calc(100vw - 2rem));
+  /* Loading and peeking at tables: use the whole width of the screen. */
+  --bs-modal-width: calc(100vw - 2rem);
   max-width: var(--bs-modal-width);
 }
 
@@ -1953,7 +2243,27 @@ defineExpose({ open, close });
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  /* Never clip the preview mid-row: on a short screen it scrolls instead. */
+  overflow-y: auto;
+}
+
+/* A preview sizes to its content (15 rows of data); on a short screen the dialog scrolls. */
+.import-workspace:has(.import-peek) {
+  height: auto;
+  grid-template-rows: auto auto;
+}
+
+.import-workspace:has(.import-peek) .import-peek {
+  overflow: visible;
+}
+
+.import-run-options {
+  border-top: 1px solid var(--bs-border-color);
+  padding-top: 0.5rem;
+}
+
+.import-run-options legend {
+  float: none;
 }
 
 .import-workspace-actions {

@@ -130,7 +130,7 @@
           <li v-for="d in report.datasets" :key="d.id">
             {{ d.name }}
             <span class="text-muted">
-              — {{ d.linked_now ? `linked since ${fmtDay(d.linked_at)}` : 'no longer linked' }}
+              — {{ d.linked_now ? `linked since ${fmtDay(d.linked_at)}` : d.deleted ? 'deleted' : 'no longer linked' }}
             </span>
           </li>
           <li v-if="!report.datasets.length" class="text-muted">No linked datasets.</li>

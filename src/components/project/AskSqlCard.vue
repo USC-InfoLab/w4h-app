@@ -7,7 +7,7 @@
     </div>
     <p v-else class="small text-muted mb-2">Read-only · this project's datasets only · 15 s · 1,000 rows shown</p>
 
-    <div v-if="!loaded" class="small text-muted">Load tables on the Project datasets tab first.</div>
+    <div v-if="!loaded" class="small text-muted">No tables yet. An Admin imports them on the dataset page.</div>
     <template v-else>
       <details class="small mb-2">
         <summary class="text-muted">Tables in this dataset ({{ signals.length }})</summary>

@@ -238,6 +238,7 @@ const isDatasetsActive = computed(() =>
 const isProjectsActive = computed(() =>
   route.name === 'adminProjects' ||
   route.name === 'adminProjectsAdd' ||
+  route.name === 'adminProjectManage' ||
   route.name === 'projects'
 );
 const isPeopleActive = computed(() =>

@@ -1,7 +1,6 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Modal } from 'bootstrap';
 import { projectMemberUiValue } from '@/utils/roles';
 import ProjectDocsCard from '@/components/project/ProjectDocsCard.vue';
 import ProjectHomePanel from '@/components/project/ProjectHomePanel.vue';
@@ -9,7 +8,6 @@ import ProjectDatasetMasterDetail from '@/components/project/ProjectDatasetMaste
 import ProjectRedcapCard from '@/components/project/ProjectRedcapCard.vue';
 import ProjectAnalyticsPanel from '@/components/project/ProjectAnalyticsPanel.vue';
 import TeamAiSettings from '@/components/TeamAiSettings.vue';
-import OwningTeamPanel from '@/components/project/OwningTeamPanel.vue';
 import AuditLogPanel from '@/components/audit/AuditLogPanel.vue';
 import ProjectIrbReportPanel from '@/components/project/ProjectIrbReportPanel.vue';
 import { useTeamContext } from '@/composables/useTeamContext';
@@ -26,12 +24,7 @@ const props = defineProps({
   createdAtLabel: { type: String, default: '' },
   memberRows: { type: Array, default: () => [] },
   linkedDatasetRows: { type: Array, default: () => [] },
-  addableDatasets: { type: Array, default: () => [] },
-  datasetToAdd: { type: String, default: '' },
-  newDatasetName: { type: String, default: '' },
-  savingProject: { type: Boolean, default: false },
   savingMembers: { type: Boolean, default: false },
-  savingDatasets: { type: Boolean, default: false },
   currentUserId: { type: [String, Number], default: null },
   pages: { type: Array, default: () => [] },
   canEditPages: { type: Boolean, default: false },
@@ -45,79 +38,22 @@ const props = defineProps({
 });
 
 const emit = defineEmits([
-  'save-project',
-  'archive-project',
-  'restore-project',
   'invite-member',
   'change-member-role',
   'delete-member',
-  'update:datasetToAdd',
-  'update:newDatasetName',
   'update:inviteEmail',
   'update:inviteName',
   'update:inviteRole',
-  'dataset-pick',
-  'create-dataset',
-  'unlink-dataset',
-  'replace-linked-datasets',
   'dataset-run-complete',
-  'team-renamed',
-  'team-reassigned',
 ]);
 
 const route = useRoute();
 const router = useRouter();
 const selectedDatasetId = ref('');
-const archiveModalEl = ref(null);
-let archiveModal = null;
-const unlinkModalEl = ref(null);
-let unlinkModal = null;
-const pendingUnlink = ref(null);
 
-onMounted(() => {
-  if (archiveModalEl.value) archiveModal = new Modal(archiveModalEl.value);
-  if (unlinkModalEl.value) unlinkModal = new Modal(unlinkModalEl.value);
-});
 
-onBeforeUnmount(() => {
-  try {
-    archiveModal?.hide();
-    archiveModal?.dispose();
-    unlinkModal?.hide();
-    unlinkModal?.dispose();
-  } catch {
-    /* ignore */
-  }
-  archiveModal = null;
-  unlinkModal = null;
-});
 
-function openArchiveModal() {
-  archiveModal?.show();
-}
-
-function confirmArchive() {
-  archiveModal?.hide();
-  emit('archive-project');
-}
-
-function openUnlinkModal(row) {
-  if (!row?.id) return;
-  pendingUnlink.value = {
-    id: row.id,
-    name: row.name || 'this dataset',
-    empty: Number(row.table_count ?? row.physical_table_count ?? 0) === 0,
-  };
-  unlinkModal?.show();
-}
-
-function confirmUnlink() {
-  const id = pendingUnlink.value?.id;
-  unlinkModal?.hide();
-  if (id) emit('unlink-dataset', id);
-}
-
-const VALID_TABS = ['home', 'overview', 'docs', 'analytics', 'people', 'settings', 'audit'];
+const VALID_TABS = ['home', 'overview', 'docs', 'analytics', 'people', 'audit'];
 
 // Project audit tab: the IRB access report for any project Admin (owner or the team's admin,
 // MVP H-09b), plus the raw HIPAA audit log for the team's admin only (ADR-004, H-11).
@@ -136,7 +72,6 @@ const auditView = ref('irb');
 function tabFromQuery() {
   const raw = String(route.query.tab || '');
   const t = raw === 'datasets' ? 'overview' : raw === 'jupyter' ? 'analytics' : raw;
-  if (t === 'settings' && !props.canManage) return 'home';
   if (t === 'audit') return canAudit.value ? 'audit' : 'home';
   if (!props.isParticipant && !['home', 'overview', 'people'].includes(t)) return 'home';
   if (VALID_TABS.includes(t)) return t;
@@ -144,6 +79,16 @@ function tabFromQuery() {
 }
 
 const section = ref(tabFromQuery());
+
+/** Settings moved to Admin home → Projects → Open; old ?tab=settings links land there. */
+const manageTo = computed(() => ({ name: 'adminProjectManage', params: { id: props.form?.slug || props.form?.id } }));
+watch(
+  () => [route.query.tab, props.canManage, props.form?.id],
+  ([tab, canManage, id]) => {
+    if (tab === 'settings' && canManage && id) router.replace(manageTo.value);
+  },
+  { immediate: true }
+);
 
 watch(
   // The project (team_id) can load after the first render.
@@ -187,9 +132,6 @@ const navItems = computed(() => {
   if (canAudit.value) {
     items.push({ id: 'audit', label: 'Audit', icon: 'bi bi-journal-text' });
   }
-  if (props.canManage) {
-    items.push({ id: 'settings', label: 'Settings', icon: 'bi bi-gear' });
-  }
   return items;
 });
 
@@ -224,24 +166,30 @@ function memberRoleLabel(row) {
 
     <div class="project-hub-shell">
       <div class="project-hub-main">
-        <nav v-if="listCrumb?.to" aria-label="breadcrumb" class="mb-2">
-          <ol class="breadcrumb mb-0">
-            <li class="breadcrumb-item">
-              <router-link :to="listCrumb.to">{{ listCrumb.label }}</router-link>
-            </li>
-            <li class="breadcrumb-item active" aria-current="page">
-              {{ form.name || 'Project' }}
-            </li>
-          </ol>
-        </nav>
+        <div
+          v-if="listCrumb?.to || (canManage && form.id)"
+          class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2"
+        >
+          <nav v-if="listCrumb?.to" aria-label="breadcrumb">
+            <ol class="breadcrumb mb-0">
+              <li class="breadcrumb-item">
+                <router-link :to="listCrumb.to">{{ listCrumb.label }}</router-link>
+              </li>
+              <li class="breadcrumb-item active" aria-current="page">
+                {{ form.name || 'Project' }}
+              </li>
+            </ol>
+          </nav>
+          <!-- Changing the project (name, linked datasets, archive) is Admin work, kept out of the workspace. -->
+          <router-link v-if="canManage && form.id" class="small ms-auto" :to="manageTo">
+            <i class="bi bi-gear me-1" aria-hidden="true"></i>Manage project →
+          </router-link>
+        </div>
         <!-- Page-level messages (save, archive, errors) sit in the content column, not above the rail. -->
         <slot name="notice" />
         <div v-if="form.status === 'archived'" class="alert alert-secondary small" role="status">
           <strong>Archived.</strong>
           Hidden from the project menu. People, datasets, and pages are unchanged.
-          <template v-if="canManage && section !== 'settings'">
-            Restore in Settings puts it back in the menu.
-          </template>
         </div>
         <div v-if="!isParticipant" class="alert alert-info small mb-3" role="status">
           You can see this project because you are on its team, but you are not a member of it.
@@ -265,18 +213,7 @@ function memberRoleLabel(row) {
           <ProjectDatasetMasterDetail
             :datasets="linkedDatasetRows"
             :can-manage="canManage"
-            :addable-datasets="addableDatasets"
-            :dataset-to-add="datasetToAdd"
-            :new-dataset-name="newDatasetName"
-            :saving-datasets="savingDatasets"
-            :has-team="!!form.team_id"
             :project-id="form.id ? String(form.id) : ''"
-            @replace-linked-datasets="emit('replace-linked-datasets', $event)"
-            @update:dataset-to-add="emit('update:datasetToAdd', $event)"
-            @update:new-dataset-name="emit('update:newDatasetName', $event)"
-            @dataset-pick="emit('dataset-pick', $event)"
-            @create-dataset="emit('create-dataset')"
-            @dataset-run-complete="emit('dataset-run-complete')"
           />
           <!-- Wrapped: ProjectRedcapCard has several root elements, so a class on it is dropped. -->
           <div v-if="form.id" class="mt-3">
@@ -370,207 +307,9 @@ function memberRoleLabel(row) {
           <ProjectIrbReportPanel v-else :project-id="String(form.id)" />
         </section>
 
-        <section v-else-if="section === 'settings' && canManage">
-          <div class="card p-3">
-            <h5 class="card-title mb-3">Project settings</h5>
-            <div class="mb-3">
-              <label class="form-label">Name</label>
-              <input v-model.trim="form.name" class="form-control" />
-            </div>
-            <div class="mb-3">
-              <label class="form-label">Description</label>
-              <textarea v-model.trim="form.description" class="form-control" rows="3" />
-            </div>
-            <div class="small text-muted mb-3">
-              <div class="mb-2">
-                <div>Project ID</div>
-                <div class="font-monospace text-break user-select-all">{{ form.id || '—' }}</div>
-              </div>
-              <div v-if="form.slug" class="mb-2">
-                <div>Slug</div>
-                <div class="font-monospace text-break user-select-all">{{ form.slug }}</div>
-              </div>
-              <div v-if="createdByLabel || createdAtLabel">
-                <span v-if="createdByLabel">Created by {{ createdByLabel }}</span>
-                <span v-if="createdAtLabel">
-                  <template v-if="createdByLabel"> · </template>{{ createdAtLabel }}
-                </span>
-              </div>
-            </div>
-            <div class="d-flex justify-content-end">
-              <button
-                type="button"
-                class="btn btn-primary"
-                :disabled="savingProject || !form.name"
-                @click="emit('save-project')"
-              >
-                <span v-if="savingProject" class="spinner-border spinner-border-sm me-2" />
-                Save changes
-              </button>
-            </div>
-          </div>
-
-          <OwningTeamPanel
-            v-if="form.team_id || canManage"
-            class="mt-3"
-            :team-id="form.team_id ? String(form.team_id) : ''"
-            :project-id="form.id"
-            :project-name="form.name"
-            :can-manage="canManage"
-            :show-members="false"
-            @renamed="emit('team-renamed', $event)"
-            @reassigned="emit('team-reassigned', $event)"
-          />
-
-          <div class="card p-3 mt-3">
-            <h5 class="card-title mb-2">Linked datasets</h5>
-            <p class="small text-muted mb-3">
-              Unlink a dataset from this project here. Rename, share, and Discoverable are on
-              that dataset’s settings. Linking and ingest stay on the Project datasets tab.
-            </p>
-            <div v-if="!linkedDatasetRows.length" class="small text-muted mb-0">
-              None linked yet.
-            </div>
-            <ul v-else class="list-group">
-              <li
-                v-for="row in linkedDatasetRows"
-                :key="row.id"
-                class="list-group-item d-flex align-items-center justify-content-between gap-2"
-              >
-                <div class="min-w-0">
-                  <div class="fw-semibold text-truncate">{{ row.name }}</div>
-                  <div class="small text-muted">
-                    {{ Number(row.table_count ?? 0) }}
-                    {{ Number(row.table_count ?? 0) === 1 ? 'table' : 'tables' }}
-                  </div>
-                </div>
-                <div class="d-flex flex-shrink-0 gap-2">
-                  <router-link
-                    class="btn btn-sm btn-outline-secondary"
-                    :to="{ name: 'adminDatasetsEdit', params: { id: row.id } }"
-                  >
-                    Catalog settings
-                  </router-link>
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-outline-danger"
-                    :disabled="savingDatasets"
-                    @click="openUnlinkModal(row)"
-                  >
-                    Unlink
-                  </button>
-                </div>
-              </li>
-            </ul>
-          </div>
-
-          <div class="card p-3 mt-3">
-            <h5 class="card-title mb-2">
-              {{ form.status === 'archived' ? 'Restore' : 'Archive' }}
-            </h5>
-            <p v-if="form.status !== 'archived'" class="small text-muted mb-3">
-              Archiving keeps this page open and hides the project from the project menu.
-              It is not deleted. People, datasets, and pages stay as they are.
-              Restore on this page puts the name back in the menu.
-            </p>
-            <p v-else class="small text-muted mb-3">
-              This project is hidden from the project menu. Restore puts the name back in that menu.
-              Nothing was deleted.
-            </p>
-            <button
-              v-if="form.status !== 'archived'"
-              type="button"
-              class="btn btn-outline-secondary align-self-start"
-              :disabled="savingProject"
-              @click="openArchiveModal"
-            >
-              Archive project
-            </button>
-            <button
-              v-else
-              type="button"
-              class="btn btn-outline-primary align-self-start"
-              :disabled="savingProject"
-              @click="emit('restore-project')"
-            >
-              Restore project
-            </button>
-          </div>
-          <div v-if="form.team_id && isActiveLabAdmin" class="card p-3 mt-3">
-            <h5 class="card-title mb-1">PHI-safe AI chat</h5>
-            <p class="text-muted small mb-0">
-              The Anthropic key and quota are set for the whole lab in
-              <RouterLink :to="{ name: 'labSettings' }">Lab settings</RouterLink>.
-            </p>
-          </div>
-        </section>
       </div>
     </div>
 
-    <div
-      class="modal fade"
-      tabindex="-1"
-      ref="archiveModalEl"
-      aria-labelledby="archiveProjectTitle"
-      aria-hidden="true"
-    >
-      <div class="modal-dialog">
-        <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title" id="archiveProjectTitle">Archive {{ form.name || 'this project' }}?</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-          </div>
-          <div class="modal-body">
-          <p>
-            It stays on this page, marked archived, and drops out of the project menu.
-            People, datasets, and pages stay as they are.
-          </p>
-          <p class="mb-0">
-            Restore on this page puts it back in the menu.
-          </p>
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-            <button type="button" class="btn btn-primary" :disabled="savingProject" @click="confirmArchive">
-              Archive project
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div
-      class="modal fade"
-      tabindex="-1"
-      ref="unlinkModalEl"
-      aria-labelledby="unlinkDatasetTitle"
-      aria-hidden="true"
-    >
-      <div class="modal-dialog">
-        <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title" id="unlinkDatasetTitle">
-              Unlink {{ pendingUnlink?.name || 'this dataset' }}?
-            </h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-          </div>
-          <div class="modal-body">
-            <p v-if="pendingUnlink?.empty" class="mb-0">
-              It leaves this project. This dataset has no tables, so it is archived and drops out of the add list.
-            </p>
-            <p v-else class="mb-0">
-              It leaves this project. The dataset and its tables stay with the owning team, and Add a dataset can put it back.
-            </p>
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-            <button type="button" class="btn btn-danger" :disabled="savingDatasets" @click="confirmUnlink">
-              Unlink
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 

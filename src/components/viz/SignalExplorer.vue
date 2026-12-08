@@ -249,7 +249,7 @@ const cards = computed(() => {
       </p>
     </div>
 
-    <div v-if="!loaded" class="small text-muted">Load tables on the Project datasets tab to explore signals.</div>
+    <div v-if="!loaded" class="small text-muted">No tables yet. An Admin imports them on the dataset page.</div>
     <div v-else-if="catalogError" class="alert alert-danger small py-2 mb-0">{{ catalogError }}</div>
     <div v-else-if="!catalog" class="small text-muted">
       <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Reading signals…

@@ -38,9 +38,9 @@ export function getAdminNextStepCards({ hasTeam = false, labName = '' } = {}) {
     },
     {
       title: 'Load your data',
-      text: 'Open the project → Project datasets, pick the empty dataset and drop your device export on the card (Fitbit, glucose, Empatica, …). The command line is optional. Shared Fitbit/ICDE sample packages are under Contributions for demos. Once tables exist, Re-run import updates them.',
-      to: { name: 'adminProjects' },
-      label: 'Open projects',
+      text: 'Open Datasets, pick the empty dataset and drop your device export in its Data section (Fitbit, glucose, Empatica, …). The command line is optional. Shared Fitbit/ICDE sample packages are under Contributions for demos. Once tables exist, Re-run import updates them.',
+      to: { name: 'adminDatasets' },
+      label: 'Open datasets',
     },
     {
       title: 'Analyze and document',

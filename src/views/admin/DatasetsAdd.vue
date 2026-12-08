@@ -5,7 +5,7 @@
         <li class="breadcrumb-item">
           <router-link
             v-if="returnProjectId"
-            :to="{ name: 'adminProjectsEdit', params: { id: returnProjectId } }"
+            :to="{ name: 'adminProjectManage', params: { id: returnProjectId } }"
           >
             Project
           </router-link>
@@ -224,7 +224,7 @@ async function onSave() {
       } catch {
         /* still return to the project */
       }
-      router.push({ name: 'adminProjectsEdit', params: { id: returnProjectId } });
+      router.push({ name: 'adminProjectManage', params: { id: returnProjectId } });
     } else if (id) {
       router.push({ name: 'adminDatasetsEdit', params: { id } });
     } else {

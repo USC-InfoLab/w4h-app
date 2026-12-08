@@ -324,7 +324,7 @@ onBeforeUnmount(() => {
     <div v-if="orderedDatasets.length === 0" class="alert alert-light border small mb-3">
       No datasets linked to this project.
       <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @click="emit('go-datasets')">
-        Add a dataset on the Project datasets tab →
+        Open project datasets →
       </button>
     </div>
 

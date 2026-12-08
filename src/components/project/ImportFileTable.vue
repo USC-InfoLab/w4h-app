@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 const props = defineProps({
   rows: { type: Array, default: () => [] },
@@ -14,7 +14,7 @@ const props = defineProps({
   optionalDocsLabel: { type: String, default: '' },
 });
 
-const emit = defineEmits(['peek', 'update:includeOptional']);
+const emit = defineEmits(['peek', 'update:includeOptional', 'order']);
 
 const query = ref('');
 const sortKey = ref('');
@@ -54,6 +54,13 @@ const sorted = computed(() => {
   });
   return list;
 });
+
+// The order on screen (search + sort), so the preview can step to the previous / next file.
+watch(
+  () => sorted.value.map((r) => r.path),
+  (paths) => emit('order', paths),
+  { immediate: true }
+);
 
 const participantCount = computed(() => {
   const ids = new Set(filtered.value.map((r) => r.participant).filter((p) => p && p !== '—'));
@@ -144,6 +151,7 @@ function omitted(row) {
       <table class="import-file-grid">
         <thead>
           <tr>
+            <th class="import-file-num" scope="col"><span class="visually-hidden">File number</span>#</th>
             <th v-for="col in COLUMNS" :key="col.key" :aria-sort="sortAria(col.key)">
               <button type="button" class="import-sort" @click="toggleSort(col.key)">
                 {{ col.label }}
@@ -163,10 +171,10 @@ function omitted(row) {
         </thead>
         <tbody>
           <tr v-if="!sorted.length">
-            <td colspan="4" class="text-muted">No files match that filter.</td>
+            <td colspan="5" class="text-muted">No files match that filter.</td>
           </tr>
           <tr
-            v-for="row in sorted"
+            v-for="(row, n) in sorted"
             :key="row.path"
             class="import-file-grid-row"
             :class="{
@@ -177,6 +185,7 @@ function omitted(row) {
             @click="emit('peek', row.path)"
             @keydown.enter.prevent="emit('peek', row.path)"
           >
+            <td class="import-file-num">{{ n + 1 }}</td>
             <td class="text-nowrap">{{ row.participant }}</td>
             <td class="text-nowrap">
               {{ row.kind }}
@@ -195,6 +204,13 @@ function omitted(row) {
 </template>
 
 <style scoped>
+.import-file-num {
+  width: 2.5rem;
+  color: var(--bs-secondary-color);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .import-table {
   display: flex;
   flex-direction: column;

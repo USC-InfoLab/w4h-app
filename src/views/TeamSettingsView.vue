@@ -18,9 +18,8 @@ onMounted(async () => {
   const id = p?.slug || p?.id || activeProjectId.value;
   if (id) {
     router.replace({
-      name: 'adminProjectsEdit',
+      name: 'adminProjectManage',
       params: { id },
-      query: { tab: 'settings' },
     });
     return;
   }

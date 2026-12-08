@@ -337,6 +337,24 @@ export function useTeamContext() {
     saveLastProject(activeProjectId.value);
   }
 
+  /**
+   * Switch the header to another lab: leave the current project and make one of that
+   * lab's teams active (one you administer if any), so lists follow the chosen lab.
+   */
+  function switchLab(labId) {
+    const lab = labs.value.find((l) => l.id === String(labId || ''));
+    if (!lab) return;
+    const inLab = memberships.value.filter((m) => lab.teamIds.includes(String(m.team_id)));
+    const pick =
+      inLab.find((m) => m.role === TEAM_MEMBER_ROLES.TEAM_ADMIN)?.team_id ||
+      inLab[0]?.team_id ||
+      lab.teamIds[0] ||
+      '';
+    uiStore.setActiveProjectId('');
+    uiStore.setActiveTeamId(pick ? String(pick) : '');
+    loadLabLogo();
+  }
+
   function setActiveTeam(teamId) {
     const next = teamId ? String(teamId) : '';
     uiStore.setActiveTeamId(next);
@@ -383,6 +401,7 @@ export function useTeamContext() {
     loadProjects,
     signInLandingRoute,
     setActiveTeam,
+    switchLab,
     setActiveProject,
     clearActiveProject,
     ensureActiveTeam: ensureActiveProject,

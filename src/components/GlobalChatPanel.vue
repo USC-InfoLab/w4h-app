@@ -25,12 +25,32 @@
               role="tab"
               :aria-selected="tab.id === chatStore.activeId"
               tabindex="0"
-              :title="tab.title"
+              :title="`${tab.title} · double-click to rename`"
               @click="chatStore.selectConversation(tab.id)"
+              @dblclick="startTabRename(tab.id)"
               @keydown.enter.prevent="chatStore.selectConversation(tab.id)"
+              @keydown.f2.prevent="startTabRename(tab.id)"
             >
               <i class="bi bi-chat-square global-chat-tab-icon" aria-hidden="true"></i>
-              <span class="global-chat-tab-label text-truncate">{{ tab.title }}</span>
+              <!-- Double-click (or F2) renames in place: Enter saves, Esc or leaving the field cancels. -->
+              <input
+                v-if="renameFrom === 'tab' && renamingId === tab.id"
+                ref="tabRenameEl"
+                v-model="renameDraft"
+                class="global-chat-rename-input global-chat-tab-rename"
+                :class="{ 'is-invalid': renameError }"
+                :title="renameError || 'Chat name'"
+                aria-label="Chat name"
+                maxlength="48"
+                :disabled="renameBusy"
+                @click.stop
+                @dblclick.stop
+                @keydown.enter.stop.prevent="saveRename"
+                @keydown.esc.stop.prevent="cancelRename"
+                @keydown.f2.stop
+                @blur="saveRename"
+              />
+              <span v-else class="global-chat-tab-label text-truncate">{{ tab.title }}</span>
               <span
                 class="global-chat-tab-close"
                 role="button"
@@ -112,6 +132,7 @@
           placeholder="Search chats…"
         />
       </div>
+      <p v-if="renameError" class="global-chat-rename-error text-danger small" role="alert">{{ renameError }}</p>
       <div class="global-chat-history-scroll">
         <p v-if="!filteredGroups.length" class="global-chat-history-empty text-secondary">
           No chats found
@@ -128,10 +149,24 @@
               :key="conv.id"
               class="global-chat-history-item"
               :class="{ active: conv.id === chatStore.activeId }"
-              @click="selectFromHistory(conv.id)"
+              @click="renamingId !== conv.id && selectFromHistory(conv.id)"
             >
-              <span class="global-chat-history-item-title text-truncate">{{ conv.title }}</span>
-              <div class="global-chat-history-item-actions" @click.stop>
+              <!-- Rename in place: Enter saves, Esc or leaving the field cancels. -->
+              <input
+                v-if="renameFrom === 'list' && renamingId === conv.id"
+                ref="renameInputEl"
+                v-model="renameDraft"
+                class="global-chat-rename-input"
+                aria-label="Chat name"
+                maxlength="48"
+                :disabled="renameBusy"
+                @click.stop
+                @keydown.enter.prevent="saveRename"
+                @keydown.esc.stop.prevent="cancelRename"
+                @blur="saveRename"
+              />
+              <span v-else class="global-chat-history-item-title text-truncate">{{ conv.title }}</span>
+              <div v-if="renamingId !== conv.id" class="global-chat-history-item-actions" @click.stop>
                 <button
                   type="button"
                   class="global-chat-history-action"
@@ -289,12 +324,67 @@ function onPin() {
   closeItemMenu();
 }
 
-function onRename() {
+// Inline rename (window.prompt can be blocked by the browser, and failures were silent).
+const renamingId = ref(null);
+const renameDraft = ref('');
+const renameBusy = ref(false);
+const renameError = ref('');
+const renameInputEl = ref(null);
+const tabRenameEl = ref(null);
+const renameFrom = ref('');
+
+async function startTabRename(id) {
+  const conv = chatStore.conversations.find((c) => c.id === id);
+  chatStore.selectConversation(id);
+  renameFrom.value = 'tab';
+  renamingId.value = id;
+  renameDraft.value = conv?.title || '';
+  renameError.value = '';
+  await nextTick();
+  const el = Array.isArray(tabRenameEl.value) ? tabRenameEl.value[0] : tabRenameEl.value;
+  el?.focus();
+  el?.select();
+}
+
+async function onRename() {
   if (!itemMenu.value) return;
   const conv = chatStore.conversations.find((c) => c.id === itemMenu.value);
-  const next = window.prompt('Rename chat', conv?.title || '');
-  if (next != null) chatStore.renameConversation(itemMenu.value, next);
+  renameFrom.value = 'list';
+  renamingId.value = itemMenu.value;
+  renameDraft.value = conv?.title || '';
+  renameError.value = '';
   closeItemMenu();
+  await nextTick();
+  const el = Array.isArray(renameInputEl.value) ? renameInputEl.value[0] : renameInputEl.value;
+  el?.focus();
+  el?.select();
+}
+
+function cancelRename() {
+  renamingId.value = null;
+  renameDraft.value = '';
+  renameFrom.value = '';
+  renameError.value = '';
+}
+
+async function saveRename() {
+  const id = renamingId.value;
+  if (!id || renameBusy.value) return;
+  const conv = chatStore.conversations.find((c) => c.id === id);
+  const next = renameDraft.value.trim();
+  if (!next || next === conv?.title) {
+    cancelRename();
+    return;
+  }
+  renameBusy.value = true;
+  try {
+    await chatStore.renameConversation(id, next);
+    cancelRename();
+  } catch (err) {
+    renameError.value = err.response?.data?.error || err.message || 'Could not rename this chat.';
+  } finally {
+    renameBusy.value = false;
+  }
 }
 
 function onDelete() {
@@ -549,6 +639,26 @@ onBeforeUnmount(() => {
   flex: 1;
   min-width: 0;
   font-size: 0.85rem;
+}
+.global-chat-rename-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.85rem;
+  padding: 0.1rem 0.35rem;
+  border: 1px solid var(--bs-primary);
+  border-radius: 0.3rem;
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+  outline: none;
+}
+.global-chat-tab-rename {
+  width: 8.5rem;
+}
+.global-chat-rename-input.is-invalid {
+  border-color: var(--bs-danger);
+}
+.global-chat-rename-error {
+  margin: 0.25rem 0.75rem 0;
 }
 .global-chat-history-item-actions {
   opacity: 0;

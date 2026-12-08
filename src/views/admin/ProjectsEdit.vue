@@ -1,5 +1,76 @@
 <template>
-  <main class="container-fluid p-0 project-workspace" v-if="loaded">
+  <!-- Archived: not a workspace. Only an Admin's Restore, so archived studies are not used by accident. -->
+  <main v-if="loaded && form.status === 'archived'" class="container py-4" style="max-width: 40rem;">
+    <router-link class="d-inline-block small mb-3" :to="{ name: 'adminProjects', query: { status: 'archived', highlight: form.id } }">
+      <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Archived projects
+    </router-link>
+    <div class="card p-4">
+      <h5 class="mb-2">{{ form.name || 'This project' }} is archived</h5>
+      <p class="text-muted mb-3">
+        It is closed: people, datasets and pages are kept but cannot be used.
+        <template v-if="canManageThisProject">Restore it to work in it again.</template>
+        <template v-else>Ask a project Admin to restore it.</template>
+      </p>
+      <div v-if="message" class="alert py-2 small" :class="ok ? 'alert-success' : 'alert-danger'">{{ message }}</div>
+      <div class="d-flex flex-wrap gap-2">
+        <button
+          v-if="canManageThisProject"
+          type="button"
+          class="btn btn-primary"
+          :disabled="savingProject"
+          @click="restoreProject"
+        >
+          <span v-if="savingProject" class="spinner-border spinner-border-sm me-2" />
+          Restore project
+        </button>
+        <router-link class="btn btn-outline-secondary" :to="{ name: 'home' }">Back to home</router-link>
+      </div>
+    </div>
+  </main>
+  <!-- Admin home → Projects → Open: changing the project. The workspace below is for working with the data. -->
+  <main v-else-if="loaded && manageMode" class="container py-3" style="max-width: 56rem;">
+    <router-link class="d-inline-block small mb-2" :to="{ name: 'adminProjects', query: { highlight: form.id } }">
+      <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>Projects
+    </router-link>
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+      <h4 class="mb-0 text-break"><i class="bi bi-folder me-2" aria-hidden="true"></i>{{ form.name || 'Project' }}</h4>
+      <router-link class="btn btn-sm btn-outline-primary" :to="{ name: 'adminProjectsEdit', params: { id: form.slug || form.id } }">
+        Go to project →
+      </router-link>
+    </div>
+    <div v-if="message" class="alert alert-dismissible small mb-3" :class="ok ? 'alert-success' : 'alert-danger'" role="alert">
+      {{ message }}
+      <button type="button" class="btn-close" aria-label="Close" @click="clearMessage"></button>
+    </div>
+    <div v-if="!canManageThisProject" class="alert alert-info small">
+      Only a project Admin can change this project.
+    </div>
+    <ProjectSettingsPanel
+      v-else
+      :can-manage="canManageThisProject"
+      :form="form"
+      :created-by-label="createdByLabel"
+      :created-at-label="createdAtLabel"
+      :linked-dataset-rows="linkedDatasetRows"
+      :addable-datasets="addableDatasets"
+      :dataset-to-add="datasetToAdd"
+      :new-dataset-name="newDatasetName"
+      :saving-project="savingProject"
+      :saving-datasets="savingDatasets"
+      @update-form="Object.assign(form, $event)"
+      @save-project="saveProject"
+      @archive-project="archiveProject"
+      @restore-project="restoreProject"
+      @update:dataset-to-add="datasetToAdd = $event"
+      @update:new-dataset-name="newDatasetName = $event"
+      @dataset-pick="onDatasetPick"
+      @create-dataset="createDatasetForProject"
+      @unlink-dataset="unlinkDataset"
+      @team-renamed="onTeamRenamed"
+      @team-reassigned="onTeamReassigned"
+    />
+  </main>
+  <main class="container-fluid p-0 project-workspace" v-else-if="loaded">
     <ProjectHub
       :list-crumb="listCrumb"
       :can-manage="canManageThisProject"
@@ -10,12 +81,7 @@
       :created-at-label="createdAtLabel"
       :member-rows="memberRows"
       :linked-dataset-rows="linkedDatasetRows"
-      :addable-datasets="addableDatasets"
-      :dataset-to-add="datasetToAdd"
-      :new-dataset-name="newDatasetName"
-      :saving-project="savingProject"
       :saving-members="savingMembers"
-      :saving-datasets="savingDatasets"
       :current-user-id="userStore.user?.id"
       :pages="projectPages"
       :can-edit-pages="canEditPages"
@@ -25,24 +91,13 @@
       :invite-role="inviteRole"
       :invite-url="inviteUrl"
       :jupyter-url="jupyterUrl"
-      @save-project="saveProject"
-      @archive-project="archiveProject"
-      @restore-project="restoreProject"
       @invite-member="inviteMember"
       @change-member-role="changeMemberRole"
       @delete-member="deleteMember"
-      @update:dataset-to-add="datasetToAdd = $event"
-      @update:new-dataset-name="newDatasetName = $event"
       @update:invite-email="inviteEmail = $event"
       @update:invite-name="inviteName = $event"
       @update:invite-role="inviteRole = $event"
-      @dataset-pick="onDatasetPick"
-      @create-dataset="createDatasetForProject"
-      @unlink-dataset="unlinkDataset"
-      @replace-linked-datasets="replaceLinkedDatasets"
       @dataset-run-complete="refreshDatasetsOnly"
-      @team-renamed="onTeamRenamed"
-      @team-reassigned="onTeamReassigned"
     >
       <template #notice>
         <div
@@ -67,6 +122,7 @@ import { useUserStore } from '@/stores/user';
 import { isSuperAdmin } from '@/utils/roles';
 import { useTeamContext } from '@/composables/useTeamContext';
 import ProjectHub from '@/components/project/ProjectHub.vue';
+import ProjectSettingsPanel from '@/components/project/ProjectSettingsPanel.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -74,6 +130,8 @@ const userStore = useUserStore();
 const { activeProject, setActiveProject, setActiveTeam, loadProjects } = useTeamContext();
 
 const loaded = ref(false);
+/** /admin/projects/:id (Admin home → Projects → Open) shows the project's settings, not its workspace. */
+const manageMode = computed(() => route.name === 'adminProjectManage');
 const savingProject = ref(false);
 const savingMembers = ref(false);
 const savingDatasets = ref(false);
@@ -276,10 +334,10 @@ function replaceLinkedDatasets({ linkId, unlinkId, archiveUnlinkIfEmpty = false 
   let successMessage = 'Dataset added.';
   if (archiveId) {
     successMessage = unlink && link
-      ? 'Linked the loaded dataset. The empty catalog row was archived so it will not stay under Add existing.'
-      : 'Unlinked. The empty catalog row was archived so it will not stay under Add existing.';
+      ? 'Linked the loaded dataset. The empty one was archived so it no longer shows under Add a dataset.'
+      : 'Unlinked. It was empty, so it was archived and no longer shows under Add a dataset.';
   } else if (unlink && !link) {
-    successMessage = 'Unlinked from project. The catalog row is still in your team — Add existing lists it so you can link it again.';
+    successMessage = 'Unlinked from this project. The dataset stays in your lab, and Add a dataset can link it again.';
   } else if (unlink && link) {
     successMessage = 'Linked the loaded dataset and unlinked the empty row from this project.';
   }
@@ -317,7 +375,11 @@ async function createDatasetForProject() {
     }
     newDatasetName.value = '';
     datasetToAdd.value = '';
-    await persistLinkedDatasets('Dataset created and added to this project.');
+    const linked = await persistLinkedDatasets('Dataset created and added to this project.');
+    // Next step is loading it: its Data section is where files are imported.
+    if (linked && id) {
+      await router.push({ name: 'adminDatasetsEdit', params: { id: String(id) }, hash: '#data' });
+    }
   } catch (error) {
     setMessage(false, error.response?.data?.error || error.message || 'Failed to create dataset.');
     savingDatasets.value = false;
@@ -352,13 +414,14 @@ async function persistLinkedDatasets(successMessage, { archiveId } = {}) {
           false,
           archiveError.response?.data?.error ||
             archiveError.message ||
-            'Unlinked, but could not archive the empty catalog row. It may still appear under Add existing.'
+            'Unlinked, but could not archive the empty dataset. It may still show under Add a dataset.'
         );
         return;
       }
     }
     await refreshDatasetsOnly();
     setMessage(true, successMessage);
+    return true;
   } catch (error) {
     setMessage(false, error.response?.data?.error || error.message || 'Failed to update linked datasets.');
     try {
@@ -449,7 +512,8 @@ async function loadProjectOverview(projectRef) {
       teams.value = Array.isArray(teamsRes.data) ? teamsRes.data : [];
     }
     mapOverviewToForm(projectRes.data);
-    if (form.id) setActiveProject(String(form.id));
+    // An archived project does not become the active one, so it does not switch the header's lab.
+    if (form.id && form.status !== 'archived') setActiveProject(String(form.id));
   } catch (error) {
     setMessage(false, error.response?.data?.error || error.message || 'Failed to load project.');
   } finally {
@@ -475,6 +539,7 @@ watch(
   () => activeProject.value?.id,
   (id) => {
     if (suppressProjectFollow.value) return;
+    if (manageMode.value) return;
     if (isSuperAdmin(userStore.user?.role)) return;
     if (!id) return;
     const current = routeProjectRef();

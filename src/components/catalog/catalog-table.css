@@ -1,0 +1,171 @@
+/*
+ * Admin catalog tables (Datasets, Projects): one look for both pages.
+ * Desktop: a table. Phones: each row becomes a two-line card —
+ *   name ............ [action]
+ *   data · chips
+ * Cells: .cell-name, .cell-data, .cell-chips, .cell-action.
+ */
+.catalog-table-wrap {
+  overflow-x: auto;
+}
+
+.catalog-table th {
+  font-weight: 500;
+  border-bottom-width: 1px;
+}
+
+.catalog-sort {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.catalog-sort .bi {
+  font-size: 0.75em;
+  opacity: 0.4;
+}
+
+.catalog-sort:hover .bi,
+.catalog-sort--active .bi {
+  opacity: 1;
+}
+
+.catalog-table td.cell-name {
+  max-width: 22rem;
+}
+
+.catalog-table tr.catalog-row--highlight > td {
+  background: var(--bs-primary-bg-subtle);
+}
+
+.catalog-table tr.catalog-row--highlight > td:first-child {
+  box-shadow: inset 3px 0 0 var(--bs-primary);
+}
+
+.catalog-chip {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  background: var(--bs-body-bg);
+}
+
+a.catalog-chip:hover {
+  background: var(--bs-tertiary-bg);
+}
+
+.catalog-chip__count {
+  color: var(--bs-secondary-color);
+}
+
+.catalog-chip--archived {
+  color: var(--bs-secondary-color);
+}
+
+.catalog-chip--other {
+  color: var(--bs-secondary-color);
+  border-style: dashed;
+}
+
+.catalog-search {
+  flex: 1 1 14rem;
+  max-width: 22rem;
+}
+
+@media (max-width: 767.98px) {
+  .catalog-search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  /* Headers stay as a row of sort buttons above the cards. */
+  .catalog-table--stack thead {
+    display: block;
+  }
+
+  .catalog-table--stack thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    padding: 0.5rem 1rem;
+  }
+
+  .catalog-table--stack thead th {
+    padding: 0;
+    border: 0;
+  }
+
+  .catalog-table--stack thead th[aria-sort] ~ th:not([aria-sort]) {
+    display: none;
+  }
+
+  .catalog-table--stack,
+  .catalog-table--stack tbody {
+    display: block;
+  }
+
+  .catalog-table--stack tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'name name action'
+      'data chips chips';
+    align-items: center;
+    gap: 0.35rem 0.5rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--bs-border-color);
+  }
+
+  .catalog-table--stack tr:last-child {
+    border-bottom: 0;
+  }
+
+  .catalog-table--stack tr.catalog-row--highlight {
+    background: var(--bs-primary-bg-subtle);
+    box-shadow: inset 3px 0 0 var(--bs-primary);
+  }
+
+  .catalog-table--stack td {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .catalog-table--stack td.cell-name {
+    max-width: none;
+    grid-area: name;
+    min-width: 0;
+  }
+
+  .catalog-table--stack .cell-action {
+    grid-area: action;
+    align-self: start;
+  }
+
+  .catalog-table--stack .cell-data {
+    grid-area: data;
+  }
+
+  .catalog-table--stack .cell-data::after {
+    content: '\00B7';
+    margin-left: 0.5rem;
+    color: var(--bs-secondary-color);
+  }
+
+  .catalog-table--no-data.catalog-table--stack tr {
+    grid-template-areas:
+      'name name action'
+      'chips chips chips';
+  }
+
+  .catalog-table--stack .cell-chips {
+    grid-area: chips;
+    min-width: 0;
+  }
+}

@@ -40,16 +40,17 @@ import { ref, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import api, { authHeaders } from '@/utils/api';
 import { handleDocContentClick, rewriteDocMediaUrls } from '@/utils/docMedia';
+import { appVersion } from '@/utils/release';
 
 const router = useRouter();
 
-// Per-browser, like VS Code's "what's new" — not synced across devices.
+// Per-browser, like VS Code's release notes — not synced across devices.
 // Closing (X / backdrop / "Got it") does NOT suppress it — it reopens on the
-// next load until the user explicitly picks "Don't show again", which stamps
-// this key with the doc's updated_at. A fresh Import Docs publish changes
-// updated_at, so a new release reopens it even for users who opted out of
-// the previous one.
-const SEEN_KEY = 'w4h.whatsNewSeenAt';
+// next load until the user explicitly picks "Don't show again", which stores
+// the release version (package.json / VITE_VERSION) under this key. A new
+// release reopens it, even for users who opted out of the previous one;
+// edits to What's New within the same release do not.
+const SEEN_KEY = 'w4h.whatsNewSeenVersion';
 
 const appUrl = import.meta.env.VITE_APP_URL || window.location.origin;
 const apiUrl = import.meta.env.VITE_API_URL || '';
@@ -72,9 +73,9 @@ onMounted(async () => {
   try {
     const res = await api.get('/docs/whats-new', authHeaders());
     const d = res.data;
-    if (!d?.updated_at) return;
+    if (!d?.html) return;
     doc.value = d;
-    if (localStorage.getItem(SEEN_KEY) !== d.updated_at) {
+    if (localStorage.getItem(SEEN_KEY) !== appVersion) {
       open.value = true;
     }
   } catch {
@@ -94,9 +95,7 @@ function onDocContentClick(event) {
 }
 
 function dontShowAgain() {
-  if (doc.value?.updated_at) {
-    localStorage.setItem(SEEN_KEY, doc.value.updated_at);
-  }
+  localStorage.setItem(SEEN_KEY, appVersion);
   open.value = false;
 }
 </script>

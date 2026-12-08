@@ -20,7 +20,7 @@ import { useTeamContext } from '@/composables/useTeamContext';
 const router = useRouter();
 const userStore = useUserStore();
 const { user } = storeToRefs(userStore);
-const { projectChoices, setActiveProject, loadProjects, activeLab } = useTeamContext();
+const { projectChoices, loadProjects, activeLab } = useTeamContext();
 
 const adminNextStepCards = computed(() =>
   getAdminNextStepCards({
@@ -95,10 +95,10 @@ async function loadTeamSnapshot() {
   }
 }
 
+/** Admin home opens a project's Admin page (settings); the project menu opens its workspace. */
 function openProject(project) {
-  setActiveProject(String(project.id));
   router.push({
-    name: 'adminProjectsEdit',
+    name: 'adminProjectManage',
     params: { id: project.slug || project.id },
   });
 }

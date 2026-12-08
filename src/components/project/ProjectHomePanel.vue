@@ -82,16 +82,17 @@ const nextSteps = computed(() => {
     steps.push({
       title: 'Add a dataset',
       text: props.canManage
-        ? 'Link a dataset you own or that was shared with you, or create an empty row and load tables.'
+        ? 'Link a dataset you own or that was shared with you, or create one and import your files.'
         : 'A project Admin adds datasets. You will see them here once they are linked.',
-      section: 'overview',
-      label: 'Open project datasets',
+      // 'settings' opens Manage project (Admin home), where datasets are linked.
+      section: props.canManage ? 'settings' : 'overview',
+      label: props.canManage ? 'Manage project' : 'Open project datasets',
     });
   } else if (needsIngest.value.length) {
     steps.push({
       title: 'Load tables',
       text: props.canManage
-        ? `${needsIngest.value.length === 1 ? 'One dataset still needs ingest' : `${needsIngest.value.length} datasets still need ingest`}. Open it and drop your export on the dataset card.`
+        ? `${needsIngest.value.length === 1 ? 'One dataset still needs ingest' : `${needsIngest.value.length} datasets still need ingest`}. Open it and choose Manage dataset to import files.`
         : 'Some linked datasets have no tables yet. Ask an Admin to load them.',
       section: 'overview',
       label: 'Open project datasets',
@@ -99,7 +100,7 @@ const nextSteps = computed(() => {
   } else {
     steps.push({
       title: 'Review project datasets',
-      text: 'Tables are loaded. Open a dataset for coverage and import, or unlink from Project settings.',
+      text: 'Tables are loaded. Open a dataset for coverage and provenance.',
       section: 'overview',
       label: 'Open project datasets',
     });
