@@ -56,9 +56,16 @@ const sorted = computed(() => {
 });
 
 // The order on screen (search + sort), so the preview can step to the previous / next file.
+// Sent only when it changes: the parent re-renders on it and passes `rows` as a fresh array,
+// so emitting on every new array would loop forever once a file is open.
+let sentOrder = null;
 watch(
   () => sorted.value.map((r) => r.path),
-  (paths) => emit('order', paths),
+  (paths) => {
+    if (sentOrder && sentOrder.length === paths.length && sentOrder.every((p, i) => p === paths[i])) return;
+    sentOrder = paths;
+    emit('order', paths);
+  },
   { immediate: true }
 );
 

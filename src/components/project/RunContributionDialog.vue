@@ -100,6 +100,12 @@ const peekPath = ref('');
 // The file list's order on screen (search + sort), for "File 3 of 42" and ‹ ›.
 const peekOrder = ref([]);
 
+function setPeekOrder(paths) {
+  const cur = peekOrder.value;
+  if (cur.length === paths.length && cur.every((p, i) => p === paths[i])) return;
+  peekOrder.value = paths;
+}
+
 function stepPeekFile(delta) {
   const i = peekOrder.value.indexOf(peekPath.value);
   const next = peekOrder.value[i + delta];
@@ -1733,7 +1739,7 @@ defineExpose({ open, close });
                         :optional-docs-url="isCurrentLoadRow(row) ? vendorHref(optionalGroups[0]?.docs_url) : ''"
                         :optional-docs-label="optionalGroups[0]?.docs_label || ''"
                         @peek="openPeek"
-                        @order="peekOrder = $event"
+                        @order="setPeekOrder"
                         @update:include-optional="includeOptional = $event"
                       />
                     </div>
