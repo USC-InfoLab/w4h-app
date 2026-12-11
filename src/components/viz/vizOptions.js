@@ -27,6 +27,9 @@ export function readTheme() {
 }
 
 function base(theme, extra = {}) {
+  // The legend takes the top ~25px (with padding). When a y-axis name must fit under it,
+  // start the plot at 44 so the name (6px above the plot, see yAxisNameStyle) clears the legend.
+  const nameUnderLegend = extra.legend?.show !== false && !!extra.yAxis?.name;
   return {
     color: PALETTE,
     // Timestamps are wall-clock times stored without a zone and sent as UTC-labelled ISO text;
@@ -36,7 +39,7 @@ function base(theme, extra = {}) {
     textStyle: { color: theme.text },
     aria: { enabled: true },
     animation: false,
-    grid: { left: 52, right: 16, top: 28, bottom: 56, containLabel: false },
+    grid: { left: 52, right: 16, top: nameUnderLegend ? 44 : 28, bottom: 56, containLabel: false },
     tooltip: {
       trigger: 'axis',
       confine: true,
@@ -56,6 +59,10 @@ const axisCommon = (theme) => ({
   splitLine: { lineStyle: { color: theme.border, opacity: 0.6 } },
   nameTextStyle: { color: theme.muted },
 });
+
+// Y-axis name 6px above the plot, left-aligned at the axis line. ECharts' default centres it
+// on the axis, which pushes long names off the chart's left edge.
+const yAxisNameStyle = (theme) => ({ nameGap: 6, nameTextStyle: { color: theme.muted, align: 'left' } });
 
 // Readable time ticks at every zoom level (day, hour, minute).
 const timeAxis = (theme) => ({
@@ -129,7 +136,7 @@ export function lineOption(series, theme, { yName = '', band = null, stepped = f
     useUTC: utc,
     legend: { show: lines.length > 1, type: 'scroll', top: 0, textStyle: { color: theme.muted } },
     xAxis: timeAxis(theme),
-    yAxis: { type: 'value', name: yName, scale: true, ...axisCommon(theme) },
+    yAxis: { type: 'value', name: yName, scale: true, ...axisCommon(theme), ...yAxisNameStyle(theme) },
     dataZoom: zoom,
     series: lines,
   });
@@ -146,7 +153,7 @@ export function histogramOption(histogram, theme, { xName = '' } = {}) {
       ...axisCommon(theme),
       axisLabel: { color: theme.muted, hideOverlap: true },
     },
-    yAxis: { type: 'value', name: 'Count', ...axisCommon(theme) },
+    yAxis: { type: 'value', name: 'Count', ...axisCommon(theme), ...yAxisNameStyle(theme) },
     series: [{ type: 'bar', data: (histogram || []).map((h) => h.count), barCategoryGap: '8%' }],
   });
 }
@@ -158,7 +165,7 @@ export function boxOption(box, theme, { yName = '' } = {}) {
     tooltip: { trigger: 'item', confine: true, backgroundColor: theme.bg,
       borderColor: theme.border, textStyle: { color: theme.text } },
     xAxis: { type: 'category', data: (box || []).map((b) => b.key), ...axisCommon(theme) },
-    yAxis: { type: 'value', name: yName, scale: true, ...axisCommon(theme) },
+    yAxis: { type: 'value', name: yName, scale: true, ...axisCommon(theme), ...yAxisNameStyle(theme) },
     series: [{
       type: 'boxplot',
       data: (box || []).map((b) => [b.min, b.q1, b.median, b.q3, b.max]),
@@ -204,7 +211,7 @@ export function scatterOption(scatter, theme) {
     tooltip: { trigger: 'item', confine: true, backgroundColor: theme.bg,
       borderColor: theme.border, textStyle: { color: theme.text } },
     xAxis: { type: 'value', name: label(scatter?.x), nameLocation: 'middle', nameGap: 32, scale: true, ...axisCommon(theme) },
-    yAxis: { type: 'value', name: label(scatter?.y), scale: true, ...axisCommon(theme) },
+    yAxis: { type: 'value', name: label(scatter?.y), scale: true, ...axisCommon(theme), ...yAxisNameStyle(theme) },
     dataZoom: [{ type: 'inside', filterMode: 'none' }],
     series: [...bySubject.entries()].map(([name, data]) => ({
       name, type: 'scatter', symbolSize: 6, data, large: data.length > 2000,
